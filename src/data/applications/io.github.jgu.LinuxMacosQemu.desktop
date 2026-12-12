@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Linux macOS QEMU
+GenericName=macOS virtual machines
+GenericName[pl]=Maszyny wirtualne macOS
+Comment=Create and run GPU-accelerated macOS virtual machines (Reims vGPU)
+Comment[pl]=Tworzenie i uruchamianie maszyn wirtualnych macOS z akceleracją GPU (Reims vGPU)
+Exec=linux-macos-qemu
+Icon=io.github.jgu.LinuxMacosQemu
+Terminal=false
+Categories=System;Emulator;
+Keywords=macos;qemu;kvm;virtual;machine;vm;reims;gpu;maszyna;wirtualna;
+StartupNotify=true
+StartupWMClass=io.github.jgu.LinuxMacosQemu
+SingleMainWindow=true
