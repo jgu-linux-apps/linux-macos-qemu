@@ -7,9 +7,7 @@ FILE = os.path.join(DIR, "settings.json")
 DEFAULTS = {
     "theme": "aurora",       # system | aurora
     "language": "auto",      # auto | pl | en
-    "smc_key": "",           # optional Apple SMC key (64 characters) the user provides; never shipped
 }
-
 
 def load():
     try:
@@ -18,7 +16,6 @@ def load():
     except (OSError, ValueError):
         data = {}
     return {**DEFAULTS, **{k: v for k, v in data.items() if k in DEFAULTS}}
-
 
 def save(values):
     os.makedirs(DIR, exist_ok=True)

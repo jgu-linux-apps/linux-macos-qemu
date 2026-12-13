@@ -1,49 +1,11 @@
-"""Read-only facts about the host: KVM, CPU, memory, firmware, other running virtual machines."""
+"""Read-only facts about the host: CPU, memory and other running QEMU virtual machines."""
 import os
-import shutil
 
 from .i18n import _
 
 GIB = 1024 ** 3
 MIB = 1024 ** 2
 HOST_RESERVE_GIB = 4          # RAM that must stay free for the host after the VM gets its share
-
-OVMF_CANDIDATES = (
-    ("/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
-    ("/usr/share/OVMF/OVMF_CODE.fd", "/usr/share/OVMF/OVMF_VARS.fd"),
-    ("/usr/share/edk2/ovmf/OVMF_CODE.fd", "/usr/share/edk2/ovmf/OVMF_VARS.fd"),
-)
-
-
-def qemu_binary():
-    return shutil.which("qemu-system-x86_64")
-
-
-def qemu_img():
-    return shutil.which("qemu-img")
-
-
-MSR_PARAM = "/sys/module/kvm/parameters/ignore_msrs"
-MSR_FIX = "echo 1 | sudo tee /sys/module/kvm/parameters/ignore_msrs"
-
-
-def msrs_ignored(path=MSR_PARAM):
-    """macOS reads model-specific registers KVM does not emulate. With ignore_msrs=N the guest gets a fault
-    and resets right after the boot loader hands over (endless reboot loop). None when unknown."""
-    try:
-        with open(path, encoding="ascii") as f:
-            return f.read().strip().upper() in ("Y", "1")
-    except OSError:
-        return None
-
-
-def kvm_status():
-    """(ok, message)"""
-    if not os.path.exists("/dev/kvm"):
-        return False, _("Brak /dev/kvm: włącz wirtualizację (VT-x / AMD-V) w BIOS-ie.")
-    if not os.access("/dev/kvm", os.R_OK | os.W_OK):
-        return False, _("Brak dostępu do /dev/kvm: dodaj użytkownika do grupy kvm.")
-    return True, _("KVM dostępny")
 
 
 def cpu_info(path="/proc/cpuinfo"):
@@ -145,28 +107,3 @@ def memory_check(ram_mib, mem=None, others=None):
     if others:
         return True, _("Uwaga: działają inne maszyny wirtualne: {names}.").format(names=", ".join(o["name"] for o in others)), d
     return True, _("Po starcie zostanie ok. {left:.1f} GiB wolnej pamięci.").format(left=left / GIB), d
-
-
-def ovmf_pair():
-    """(code, vars) of an OVMF build without Secure Boot, or (None, None)."""
-    for code, vars_ in OVMF_CANDIDATES:
-        if os.path.exists(code) and os.path.exists(vars_):
-            return code, vars_
-    return None, None
-
-
-def image_format(path):
-    """'qcow2', 'dmg' (compressed UDIF, "koly" trailer) or 'raw' (also .iso/.dmg files that are plain disk
-    images, as made by hdiutil/createinstallmedia)."""
-    try:
-        with open(path, "rb") as f:
-            if f.read(4) == b"QFI\xfb":
-                return "qcow2"
-            f.seek(0, os.SEEK_END)
-            if f.tell() >= 512:
-                f.seek(-512, os.SEEK_END)
-                if f.read(4) == b"koly":
-                    return "dmg"
-    except OSError:
-        pass
-    return "raw"

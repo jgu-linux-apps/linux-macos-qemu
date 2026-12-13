@@ -5,6 +5,8 @@ cd "$(dirname "$0")/.."
 PKG=linux-macos-qemu
 APP_ID=io.github.jgu.LinuxMacosQemu
 VERSION=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' src/lmq/__init__.py)
+# 0.2.0-alpha -> 0.2.0~alpha, which Debian sorts before 0.2.0
+DEBVER=${VERSION/-/\~}
 ROOT=$(mktemp -d)
 trap 'rm -rf "$ROOT"' EXIT
 
@@ -24,16 +26,18 @@ README=../README.md; [ -f README.md ] && README=README.md
 install -m 644 "$README" "$ROOT/usr/share/doc/$PKG/README.md"
 if [ -f LICENSE ]; then LIC=LICENSE; elif [ -f ../LICENSE ]; then LIC=../LICENSE; else LIC=; fi
 if [ -n "$LIC" ]; then
-  install -m 644 "$LIC" "$ROOT/usr/share/doc/$PKG/copyright"
+  { printf 'Linux macOS QEMU\nCopyright (c) 2026 JGu\nLicense: GPL-3.0-or-later\n\n'; cat "$LIC"; } \
+    > "$ROOT/usr/share/doc/$PKG/copyright"
+  chmod 644 "$ROOT/usr/share/doc/$PKG/copyright"
 else
-  printf 'Linux macOS QEMU\nCopyright (c) 2026 JGu\nLicense: to be decided.\n' > "$ROOT/usr/share/doc/$PKG/copyright"
+  printf 'Linux macOS QEMU\nCopyright (c) 2026 JGu\nLicense: GPL-3.0-or-later\n' > "$ROOT/usr/share/doc/$PKG/copyright"
   chmod 644 "$ROOT/usr/share/doc/$PKG/copyright"
 fi
 
 SIZE=$(du -sk "$ROOT/usr" "$ROOT/etc" | awk '{s+=$1} END {print s}')
 cat > "$ROOT/DEBIAN/control" <<CTL
 Package: $PKG
-Version: $VERSION
+Version: $DEBVER
 Section: otherosfs
 Priority: optional
 Architecture: all
