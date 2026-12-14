@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 JGu -->
+<component type="desktop-application">
+  <id>io.github.jgu.LinuxMacosQemu</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Linux macOS QEMU</name>
+  <summary>Create and run GPU-accelerated macOS virtual machines</summary>
+  <summary xml:lang="pl">Maszyny wirtualne macOS z akceleracją GPU</summary>
+  <developer id="io.github.jgu">
+    <name>JGu</name>
+  </developer>
+  <description>
+    <p>
+      A graphical front end for Reims vGPU (reims-ctl), which runs macOS virtual machines on QEMU
+      with GPU acceleration. Every change is made by reims-ctl; the app shows what it does.
+    </p>
+    <p xml:lang="pl">Graficzna nakładka na Reims vGPU (reims-ctl), który uruchamia maszyny wirtualne macOS w QEMU z akceleracją GPU. Każdą zmianę wykonuje reims-ctl; aplikacja pokazuje, co robi.</p>
+    <ul>
+      <li>Create a machine from macOS downloaded from Apple (after you agree), your own installer image or an existing disk</li>
+      <li xml:lang="pl">Nowa maszyna z macOS pobranego od Apple (po Twojej zgodzie), z własnego obrazu albo z istniejącego dysku</li>
+      <li>Start (with live progress, or without a window), shut down and force stop</li>
+      <li xml:lang="pl">Start (z postępem na żywo albo bez okna), zamykanie i wymuszone zatrzymanie</li>
+      <li>CPUs, RAM, GPU, displays, resolution, sound, network, SSH port and port forwards</li>
+      <li xml:lang="pl">Procesory, RAM, GPU, ekrany, rozdzielczość, dźwięk, sieć, port SSH i przekierowania portów</li>
+      <li>Give a machine USB devices and whole disks of the host</li>
+      <li xml:lang="pl">Urządzenia USB i całe dyski hosta dla maszyny</li>
+      <li>Snapshots, logs, bug reports and the host check</li>
+      <li xml:lang="pl">Migawki, logi, raporty błędów i sprawdzenie hosta</li>
+      <li>A tray icon with the machines, also while the app is closed</li>
+      <li xml:lang="pl">Ikona w zasobniku z maszynami, także gdy aplikacja jest zamknięta</li>
+      <li>A memory guard that keeps the host responsive</li>
+      <li xml:lang="pl">Strażnik pamięci, dzięki któremu host nie przestaje reagować</li>
+    </ul>
+    <p>
+      Needs reims-ctl, installed separately from its source repository. Apple's macOS licence
+      allows macOS virtual machines only on Apple hardware.
+    </p>
+    <p xml:lang="pl">Wymaga reims-ctl, instalowanego osobno ze źródeł. Licencja Apple dopuszcza maszyny wirtualne macOS tylko na sprzęcie Apple.</p>
+  </description>
+  <launchable type="desktop-id">io.github.jgu.LinuxMacosQemu.desktop</launchable>
+  <url type="homepage">https://github.com/jgu-linux-apps/linux-macos-qemu</url>
+  <url type="bugtracker">https://github.com/jgu-linux-apps/linux-macos-qemu/issues</url>
+  <url type="vcs-browser">https://github.com/jgu-linux-apps/linux-macos-qemu</url>
+  <categories>
+    <category>System</category>
+    <category>Emulator</category>
+  </categories>
+  <keywords>
+    <keyword>macOS</keyword>
+    <keyword>QEMU</keyword>
+    <keyword>KVM</keyword>
+    <keyword>virtual machine</keyword>
+    <keyword>Reims</keyword>
+  </keywords>
+  <screenshots>
+    <screenshot type="default">
+      <caption>A machine with its settings</caption>
+      <image>https://raw.githubusercontent.com/jgu-linux-apps/linux-macos-qemu/main/docs/screenshots/machine-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The dark Aurora theme</caption>
+      <image>https://raw.githubusercontent.com/jgu-linux-apps/linux-macos-qemu/main/docs/screenshots/machine-dark.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A new machine</caption>
+      <image>https://raw.githubusercontent.com/jgu-linux-apps/linux-macos-qemu/main/docs/screenshots/new-machine-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The host check</caption>
+      <image>https://raw.githubusercontent.com/jgu-linux-apps/linux-macos-qemu/main/docs/screenshots/host-check-dark.png</image>
+    </screenshot>
+  </screenshots>
+  <requires>
+    <display_length compare="ge">760</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>linux-macos-qemu</binary>
+  </provides>
+  <releases>
+    <release version="0.3.2~alpha" date="2026-12-14">
+      <description>
+        <p>Quit in the tray menu; the app's Quit ends the tray helper too; only one helper runs after an upgrade.</p>
+      </description>
+    </release>
+    <release version="0.3.1~alpha" date="2026-12-14">
+      <description>
+        <p>A new machine no longer starts by itself after it is made; the new machine wizard gives it USB devices and whole disks.</p>
+      </description>
+    </release>
+    <release version="0.3.0~alpha" date="2026-12-14">
+      <description>
+        <p>USB devices, whole disks, displays, SSH port and port forwards; start progress and starting without a window; bug report and OpenCore refresh; a tray icon with the machines; a memory guard that counts QEMU's own share; AppStream metadata.</p>
+      </description>
+    </release>
+    <release version="0.2.0~alpha" date="2026-12-13">
+      <description>
+        <p>First public version.</p>
+      </description>
+    </release>
+  </releases>
+</component>

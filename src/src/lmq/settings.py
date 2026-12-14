@@ -7,6 +7,7 @@ FILE = os.path.join(DIR, "settings.json")
 DEFAULTS = {
     "theme": "aurora",       # system | aurora
     "language": "auto",      # auto | pl | en
+    "tray": True,            # the session helper shows a tray icon with the VMs
 }
 
 def load():

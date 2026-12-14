@@ -112,13 +112,98 @@ class Parsing(unittest.TestCase):
         self.assertFalse(reims.valid_name("Tahoe", taken=["Tahoe"]))
 
 
+USB_OUT = """ 1. Azurewave Integrated Camera  [13d3:54b6]  camera
+ 2. Realtek Bluetooth Radio  [0bda:4853]  Bluetooth
+ 3. UGREEN Mouse  [2b89:6206]  keyboard, mouse
+ 4. YubiKey OTP+FIDO+CCID  [1050:0407]
+Give a VM one with: reims-ctl usb NAME --add NUMBER
+"""
+
+DISKS_OUT = """ 1. WDC PC SN720, 512.1 GB  /dev/disk/by-id/nvme-WDC_1850  (nvme0n1p1 mounted at /mnt/d, you can't open it)
+ 2. Samsung T7, 1.0 TB  /dev/disk/by-id/usb-Samsung_T7_123  (you can't open it)
+ 3. Kingston, 64.0 GB  /dev/disk/by-id/usb-Kingston_99
+Give a VM one with: reims-ctl disks NAME --add NUMBER
+"""
+
+
+class Devices(unittest.TestCase):
+    def test_parse_usb(self):
+        devs = reims.parse_usb(USB_OUT)
+        self.assertEqual([d["id"] for d in devs], ["13d3:54b6", "0bda:4853", "2b89:6206", "1050:0407"])
+        self.assertEqual(devs[3]["name"], "YubiKey OTP+FIDO+CCID")
+        self.assertEqual(devs[3]["notes"], "")
+        self.assertTrue(reims.usb_is_input(devs[2]))
+        self.assertFalse(reims.usb_is_input(devs[0]))
+
+    def test_parse_disks(self):
+        d = reims.parse_disks(DISKS_OUT)
+        self.assertEqual(len(d), 3)
+        self.assertFalse(d[0]["usable"])                 # mounted: never
+        self.assertTrue(d[1]["usable"])                  # only needs a udev rule, which reims-ctl explains
+        self.assertTrue(d[2]["usable"])
+        self.assertEqual(d[2]["path"], "/dev/disk/by-id/usb-Kingston_99")
+        self.assertEqual(d[0]["name"], "WDC PC SN720, 512.1 GB")
+
+
+    def test_give_args(self):
+        self.assertEqual(reims.give_args("m", [], []), [])
+        self.assertEqual(reims.give_args("m", ["1050:0407", "2b89:6206"], ["/dev/disk/by-id/x"]),
+                         [["usb", "m", "--add", "1050:0407", "--add", "2b89:6206"],
+                          ["disks", "m", "--add", "/dev/disk/by-id/x"]])
+
+
+class Forwards(unittest.TestCase):
+    def test_spec_from_toml(self):
+        self.assertEqual(reims.forward_spec({"host_port": 2222, "guest_port": 22}), "tcp:127.0.0.1:2222-:22")
+        self.assertEqual(reims.forward_spec({"protocol": "udp", "bind": "all", "host_port": 5353, "guest_port": 53}),
+                         "udp:0.0.0.0:5353-:53")
+
+    def test_parse_and_make(self):
+        f = reims.parse_forward("tcp:0.0.0.0:1445-:445")
+        self.assertEqual(f, {"protocol": "tcp", "everywhere": True, "host_port": 1445, "guest_port": 445})
+        self.assertIsNone(reims.parse_forward("tcp:0.0.0.0:0-:445"))
+        self.assertIsNone(reims.parse_forward("nonsense"))
+        self.assertEqual(reims.make_forward("tcp", 8080, 80), "tcp:127.0.0.1:8080-:80")
+
+    def test_forward_args(self):
+        self.assertEqual(reims.forward_args("m", []), ["set", "m", "--forward", "none"])
+        self.assertEqual(reims.forward_args("m", ["a", "b"]), ["set", "m", "--forward", "a", "--forward", "b"])
+
+    def test_summary_reads_new_tables(self):
+        cfg = {"network": {"ssh_port": 2222, "forwards": [{"host_port": 8080, "guest_port": 80}]},
+               "usb": [{"id": "1050:0407", "name": "YubiKey"}], "host_disk": [{"path": "/dev/disk/by-id/x"}],
+               "display": {"count": 2}}
+        s = reims.summary(cfg)
+        self.assertEqual(s["ssh_port"], 2222)
+        self.assertEqual(s["forwards"], ["tcp:127.0.0.1:8080-:80"])
+        self.assertEqual(s["usb"][0]["id"], "1050:0407")
+        self.assertEqual(s["host_disks"][0]["path"], "/dev/disk/by-id/x")
+        self.assertEqual(s["displays"], 2)
+
+    def test_set_args_displays_ssh(self):
+        old = reims.summary({})
+        new = dict(old, displays=3, ssh_port=2222)
+        a = reims.set_args("m", old, new)
+        self.assertIn("--displays", a)
+        self.assertEqual(a[a.index("--displays") + 1], "3")
+        self.assertEqual(a[a.index("--ssh-port") + 1], "2222")
+
+    def test_start_stage(self):
+        self.assertEqual(reims.start_stage("waiting for its window to show"), "Czekam na okno maszyny")
+        self.assertIsNone(reims.start_stage("hello"))
+        from lmq.i18n_en import EN
+        for _w, label in reims.START_STAGES:
+            self.assertIn(label, EN)
+
+
 class Commands(unittest.TestCase):
     def test_create_from_apple(self):
         a = reims.create_args("Tahoe", macos="tahoe", cpus=4, memory_gib=8, disk_gb=128, gpu=1,
-                              resolution="1920x1080", refresh="60", start=True)
+                              resolution="1920x1080", refresh="60")
         self.assertEqual(a, ["create", "Tahoe", "--cpus", "4", "--memory", "8G", "--graphics", "reims-vgpu",
                              "--disk-size", "128G", "--macos", "tahoe", "--gpu", "1",
-                             "--resolution", "1920x1080", "--refresh-rate", "60", "--start"])
+                             "--resolution", "1920x1080", "--refresh-rate", "60"])
+        self.assertNotIn("--start", a)                # a new VM never starts by itself
 
     def test_create_own_image_and_disk(self):
         a = reims.create_args("m", installer="/i/Sonoma.dmg", graphics="vmware-svga", network=False, audio=False)

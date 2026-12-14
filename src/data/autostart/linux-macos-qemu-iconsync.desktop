@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Linux macOS QEMU – icon theme sync
-Comment=Switches the app icon between dark and light with the system theme, also while the app is closed
+Name=Linux macOS QEMU – session helper
+Comment=Switches the app icon between dark and light with the system theme, shows the tray icon with the VMs and notifies when a VM stops, also while the app is closed
 Exec=linux-macos-qemu --icon-sync-watch
 TryExec=linux-macos-qemu
 NoDisplay=true

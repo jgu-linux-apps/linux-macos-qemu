@@ -28,6 +28,15 @@ class Prefs(Adw.PreferencesDialog):
         g.add(lang)
         page.add(g)
 
+        g = Adw.PreferencesGroup(title=_("Zasobnik"))
+        tray = Adw.SwitchRow(title=_("Ikona w zasobniku"),
+                             subtitle=_("Lista maszyn, start i wyłączanie z górnego paska, także gdy ta aplikacja jest "
+                                        "zamknięta. Powiadomienie, gdy maszyna się zatrzyma."))
+        tray.set_active(bool(s.get("tray", True)))
+        tray.connect("notify::active", lambda r, _p: settings.save({"tray": r.get_active()}))
+        g.add(tray)
+        page.add(g)
+
         self.add(page)
 
     def _theme(self, row, _p):

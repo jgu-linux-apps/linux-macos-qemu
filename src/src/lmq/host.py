@@ -6,6 +6,9 @@ from .i18n import _
 GIB = 1024 ** 3
 MIB = 1024 ** 2
 HOST_RESERVE_GIB = 4          # RAM that must stay free for the host after the VM gets its share
+QEMU_OVERHEAD_GIB = 2         # what QEMU and the GPU library take beside the guest's RAM: a VM set to 8 GiB was
+                              # seen at 10 GiB, and a host that ran short swapped it until the guest stopped
+                              # answering the keyboard and mouse
 
 
 def cpu_info(path="/proc/cpuinfo"):
@@ -92,18 +95,26 @@ def memory_check(ram_mib, mem=None, others=None):
     Blocks when less than HOST_RESERVE_GIB would stay available for the host."""
     mem = mem or meminfo()
     others = running_vms() if others is None else others
-    need = ram_mib * MIB
+    need = ram_mib * MIB + QEMU_OVERHEAD_GIB * GIB
     left = mem["available"] - need
     d = {"available": mem["available"], "total": mem["total"], "need": need, "left": left, "others": others}
     if mem["total"] and need > mem["total"] - HOST_RESERVE_GIB * GIB:
-        return False, _("Za dużo RAM dla VM: komputer ma {total:.1f} GiB, a dla systemu musi zostać {reserve} GiB.").format(
-            total=mem["total"] / GIB, reserve=HOST_RESERVE_GIB), d
+        return False, _("Za dużo RAM dla VM: komputer ma {total:.1f} GiB; QEMU bierze ok. {extra} GiB ponad RAM maszyny, "
+                        "a dla systemu musi zostać {reserve} GiB.").format(
+            total=mem["total"] / GIB, extra=QEMU_OVERHEAD_GIB, reserve=HOST_RESERVE_GIB), d
     if left < HOST_RESERVE_GIB * GIB:
-        msg = _("Za mało wolnej pamięci: dostępne {avail:.1f} GiB, VM potrzebuje {need:.1f} GiB, a dla systemu musi "
-                "zostać {reserve} GiB.").format(avail=mem["available"] / GIB, need=need / GIB, reserve=HOST_RESERVE_GIB)
+        msg = _("Za mało wolnej pamięci: dostępne {avail:.1f} GiB, VM z QEMU potrzebuje ok. {need:.1f} GiB, a dla systemu "
+                "musi zostać {reserve} GiB. Bez tego system zaczyna używać swapu, a macOS przestaje reagować na "
+                "mysz i klawiaturę.").format(avail=mem["available"] / GIB, need=need / GIB, reserve=HOST_RESERVE_GIB)
         if others:
             msg += " " + _("Działają inne maszyny: {names}.").format(names=", ".join(o["name"] for o in others))
         return False, msg, d
     if others:
         return True, _("Uwaga: działają inne maszyny wirtualne: {names}.").format(names=", ".join(o["name"] for o in others)), d
     return True, _("Po starcie zostanie ok. {left:.1f} GiB wolnej pamięci.").format(left=left / GIB), d
+
+
+def max_vm_ram_gib(total=None):
+    """The most RAM the settings offer a VM: what leaves the host its reserve beside QEMU's own share."""
+    total = meminfo()["total"] if total is None else total
+    return int(max(4, total // GIB - HOST_RESERVE_GIB - QEMU_OVERHEAD_GIB))

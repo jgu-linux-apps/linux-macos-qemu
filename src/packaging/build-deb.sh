@@ -11,17 +11,19 @@ ROOT=$(mktemp -d)
 trap 'rm -rf "$ROOT"' EXIT
 
 install -d "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/usr/share/$PKG" "$ROOT/usr/share/applications" \
-  "$ROOT/usr/share/icons/hicolor/scalable/apps" "$ROOT/etc/xdg/autostart" "$ROOT/usr/share/doc/$PKG"
+  "$ROOT/usr/share/icons/hicolor/scalable/apps" "$ROOT/etc/xdg/autostart" "$ROOT/usr/share/doc/$PKG" \
+  "$ROOT/usr/share/metainfo"
 
 cp -r src data "$ROOT/usr/share/$PKG/"
 find "$ROOT/usr/share/$PKG" -name __pycache__ -prune -exec rm -rf {} +
 chmod -R u=rwX,go=rX "$ROOT/usr/share/$PKG"
 rm -rf "$ROOT/usr/share/$PKG/data/applications" "$ROOT/usr/share/$PKG/data/autostart" \
-  "$ROOT/usr/share/$PKG/data/icons/hicolor"
+  "$ROOT/usr/share/$PKG/data/icons/hicolor" "$ROOT/usr/share/$PKG/data/metainfo"
 install -m 755 bin/$PKG "$ROOT/usr/bin/$PKG"
 install -m 644 data/applications/$APP_ID.desktop "$ROOT/usr/share/applications/"
 install -m 644 data/autostart/$PKG-iconsync.desktop "$ROOT/etc/xdg/autostart/"
 install -m 644 data/icons/hicolor/scalable/apps/$APP_ID.svg "$ROOT/usr/share/icons/hicolor/scalable/apps/"
+install -m 644 data/metainfo/$APP_ID.metainfo.xml "$ROOT/usr/share/metainfo/"
 README=../README.md; [ -f README.md ] && README=README.md
 install -m 644 "$README" "$ROOT/usr/share/doc/$PKG/README.md"
 if [ -f LICENSE ]; then LIC=LICENSE; elif [ -f ../LICENSE ]; then LIC=../LICENSE; else LIC=; fi
@@ -49,9 +51,13 @@ Description: Linux macOS QEMU – GUI for macOS VMs on Reims vGPU
  A graphical front end for Reims vGPU (reims-ctl): create macOS virtual
  machines (macOS downloaded from Apple by reims-ctl after you agree, your
  own installer image, or an existing disk), start, shut down and force stop
- them, change CPUs, RAM, GPU and display, insert and eject installers, take
- and restore snapshots, add a GNOME app-menu shortcut per machine and run
- the host check. A memory guard keeps at least 4 GiB free for the host.
+ them (with live start progress, or without a window), change CPUs, RAM,
+ GPU, displays and resolution, insert and eject installers, give a machine
+ USB devices and whole disks, set port forwards and the SSH port, take and
+ restore snapshots, make bug reports, add a GNOME app-menu shortcut per
+ machine and run the host check. A tray icon lists the machines also while
+ the app is closed. A memory guard keeps at least 4 GiB free for the host
+ beside QEMU's own share.
  Needs reims-ctl, installed separately from its source repository.
  Apple's macOS licence allows macOS virtual machines only on Apple hardware.
 CTL

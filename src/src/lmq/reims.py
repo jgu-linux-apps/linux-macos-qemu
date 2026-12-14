@@ -103,6 +103,28 @@ def percent(line):
     return v / 100 if 0 <= v <= 100 else None
 
 
+START_STAGES = (               # words in `reims-ctl start` output -> what the progress line says
+    ("window", "Czekam na okno maszyny"),
+    ("started", "Maszyna wystartowała"),
+    ("download", "Pobieram"),
+    ("opencore", "Przygotowuję OpenCore"),
+    ("convert", "Przygotowuję dysk"),
+    ("qemu", "Uruchamiam QEMU"),
+    ("gpu", "Przygotowuję GPU"),
+    ("vulkan", "Przygotowuję GPU"),
+    ("scope", "Uruchamiam QEMU"),
+)
+
+
+def start_stage(line):
+    """A short Polish label for a start's output line (translated by the caller), or None."""
+    low = (line or "").lower()
+    for word, label in START_STAGES:
+        if word in low:
+            return label
+    return None
+
+
 def pretty(args):
     return "reims-ctl " + " ".join(shlex.quote(a) for a in args)
 
@@ -160,7 +182,94 @@ def summary(cfg, vm_dir=""):
         "cpu_model": q35.get("cpu_model") or "",
         "stop_timeout": int(cfg.get("stop_timeout_secs") or 0),
         "logs": bool((cfg.get("logs") or {}).get("enabled")),
+        "forwards": [forward_spec(f) for f in net.get("forwards") or [] if isinstance(f, dict)],
+        "usb": [u for u in cfg.get("usb") or [] if isinstance(u, dict) and u.get("id")],
+        "host_disks": [d for d in cfg.get("host_disk") or [] if isinstance(d, dict) and d.get("path")],
     }
+
+
+def forward_spec(f):
+    """A vm.toml [[network.forwards]] table as `set --forward` spells it: tcp:127.0.0.1:2222-:22."""
+    proto = f.get("protocol") or "tcp"
+    bind = "0.0.0.0" if f.get("bind") == "all" else "127.0.0.1"
+    return f"{proto}:{bind}:{int(f.get('host_port') or 0)}-{f.get('guest_addr') or ''}:{int(f.get('guest_port') or 0)}"
+
+
+FORWARD_RE = re.compile(r"^(tcp|udp):(127\.0\.0\.1|0\.0\.0\.0):(\d{1,5})-([0-9.]*):(\d{1,5})$")
+
+
+def parse_forward(spec):
+    """'tcp:0.0.0.0:1445-:445' -> {protocol, everywhere, host_port, guest_port} or None."""
+    m = FORWARD_RE.match(spec or "")
+    if not m or not (0 < int(m.group(3)) < 65536 and 0 < int(m.group(5)) < 65536):
+        return None
+    return {"protocol": m.group(1), "everywhere": m.group(2) == "0.0.0.0", "host_port": int(m.group(3)),
+            "guest_port": int(m.group(5))}
+
+
+def make_forward(protocol, host_port, guest_port, everywhere=False):
+    return f"{protocol}:{'0.0.0.0' if everywhere else '127.0.0.1'}:{int(host_port)}-:{int(guest_port)}"
+
+
+def forward_args(name, forwards):
+    """`set` arguments that make the VM's forwards exactly `forwards`."""
+    a = ["set", name]
+    for f in forwards or ["none"]:
+        a += ["--forward", f]
+    return a
+
+
+USB_RE = re.compile(r"^\s*(\d+)\.\s+(.+?)\s+\[([0-9a-fA-F]{4}:[0-9a-fA-F]{4})\](?:\s+(.*))?$")
+
+
+def parse_usb(text):
+    """`reims-ctl usb` -> [{number, name, id, notes}] (the host's devices)."""
+    out = []
+    for line in text.splitlines():
+        m = USB_RE.match(line)
+        if m:
+            out.append({"number": int(m.group(1)), "name": m.group(2).strip(), "id": m.group(3).lower(),
+                        "notes": (m.group(4) or "").strip()})
+    return out
+
+
+def give_args(name, usb_ids, disk_paths):
+    """The commands that give VM `name` these USB devices and whole disks: one `usb` and one `disks` call."""
+    out = []
+    if usb_ids:
+        a = ["usb", name]
+        for u in usb_ids:
+            a += ["--add", u]
+        out.append(a)
+    if disk_paths:
+        a = ["disks", name]
+        for d in disk_paths:
+            a += ["--add", d]
+        out.append(a)
+    return out
+
+
+def usb_is_input(dev):
+    """A keyboard or mouse: given to the guest, it stops working on the host while the VM runs."""
+    notes = dev.get("notes", "").lower()
+    return "keyboard" in notes or "mouse" in notes
+
+
+DISK_RE = re.compile(r"^\s*(\d+)\.\s+(.+?)\s{2,}(/dev/\S+)(?:\s+\((.*)\))?\s*$")
+
+
+def parse_disks(text):
+    """`reims-ctl disks` -> [{number, name, path, notes, usable}] (the host's whole disks)."""
+    out = []
+    for line in text.splitlines():
+        m = DISK_RE.match(line)
+        if m:
+            notes = (m.group(4) or "").strip()
+            low = notes.lower()
+            out.append({"number": int(m.group(1)), "name": m.group(2).strip(), "path": m.group(3), "notes": notes,
+                        "usable": not any(w in low for w in ("mounted", "swap", "lvm", "luks", "raid",
+                                                            "holds", "in use"))})
+    return out
 
 
 def disk_usage(vm_dir, disk):
@@ -233,8 +342,9 @@ def valid_name(name, taken=()):
 
 def create_args(name, *, macos="", offline=False, installer="", disk="", cpus=4, memory_gib=8,
                 disk_gb=128, gpu="", graphics="reims-vgpu", resolution="1920x1080", refresh="60",
-                prev_lang="", audio=True, network=True, ssh_port=0, start=False):
-    """The `reims-ctl create` arguments for the wizard's choices."""
+                prev_lang="", audio=True, network=True, ssh_port=0):
+    """The `reims-ctl create` arguments for the wizard's choices. Never --start: a new VM stays stopped
+    until the user starts it (after giving it its USB devices and disks)."""
     a = ["create", name, "--cpus", str(cpus), "--memory", f"{memory_gib}G", "--graphics", graphics]
     if disk:
         a += ["--disk", disk]
@@ -261,8 +371,6 @@ def create_args(name, *, macos="", offline=False, installer="", disk="", cpus=4,
         a += ["--network", "false"]
     if ssh_port:
         a += ["--ssh-port", str(ssh_port)]
-    if start:
-        a.append("--start")
     return a
 
 
@@ -286,6 +394,10 @@ def set_args(name, old, new):
         a += ["--audio", "true" if new["audio"] else "false"]
     if new["network"] != old["network"]:
         a += ["--network", "true" if new["network"] else "false"]
+    if new.get("displays", 1) != old.get("displays", 1):
+        a += ["--displays", str(new["displays"])]
+    if new.get("ssh_port", 0) != old.get("ssh_port", 0):
+        a += ["--ssh-port", str(new["ssh_port"])]
     if new.get("gpu_pick") and new.get("gpu_pick") != old.get("gpu_pick"):
         a += ["--gpu", str(new["gpu_pick"])]
     return ["set", name, *a] if a else []

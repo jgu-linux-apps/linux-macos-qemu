@@ -25,7 +25,7 @@ class App(Adw.Application):
         from .ui.themes import Themes
         self.themes = Themes()
         self.themes.apply(settings.load()["theme"])
-        for name, cb, accel in (("quit", lambda *_: self.quit(), "<Control>q"),
+        for name, cb, accel in (("quit", self._quit, "<Control>q"),
                                 ("preferences", self._prefs, "<Control>comma"),
                                 ("new-vm", lambda *_: self.win and self.win.new_vm(), "<Control>n"),
                                 ("about", self._about, None)):
@@ -41,6 +41,12 @@ class App(Adw.Application):
         Adw.StyleManager.get_default().connect("notify::dark", lambda *_: self._icon())
         self._icon()
         self._start_icon_watch()
+
+    def _quit(self, *_a):
+        """Quit ends the app and its session helper (tray, icon sync) too; running VMs keep running.
+        The helper comes back at the next login or the next start of the app."""
+        desktop.quit_helper()
+        self.quit()
 
     def _icon(self):
         try:

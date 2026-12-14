@@ -2,11 +2,13 @@
 Every change goes through reims-ctl; the window reads `list --json` and each vm.toml."""
 import os
 import threading
+import time
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
 from .. import APP_ID, APP_NAME, host, reims
 from ..i18n import _
+from ..terminal import open_in_terminal
 from .common import IMAGE_PATTERNS, alert, button_box, chip, set_chip, state_chip_args, wide_page
 from .task import TaskDialog
 
@@ -78,7 +80,7 @@ class Window(Adw.ApplicationWindow):
         self.set_content(self.toast)
 
         # a narrow window: tab labels go under their icons, so all six tabs keep their full names
-        bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 1020sp"))
+        bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 1200sp"))
         for sw in (self.switcher, self.host_switcher):
             bp.add_setter(sw, "policy", Adw.ViewSwitcherPolicy.NARROW)
         self.add_breakpoint(bp)
@@ -152,9 +154,14 @@ class Window(Adw.ApplicationWindow):
         self.g_doctor = Adw.PreferencesGroup(title=_("Wynik „reims-ctl doctor”"),
                                              description=_("Polecenia z sudo wpisujesz sam w terminalu; przycisk "
                                                            "obok kopiuje je."))
-        again = Gtk.Button(label=_("Sprawdź ponownie"), halign=Gtk.Align.START)
+        again = Gtk.Button(label=_("Sprawdź ponownie"))
         again.add_css_class("pill")
         again.connect("clicked", lambda *_a: self._run_doctor())
+        upd = Gtk.Button(label=_("Aktualizuj reims-ctl…"),
+                         tooltip_text=_("reims-ctl update w terminalu: pobiera i buduje nową wersję Reims"))
+        upd.add_css_class("pill")
+        upd.connect("clicked", self._update_reims)
+        again = button_box(again, upd)
         self.doctor_rows = []
 
         self.g_gpus = Adw.PreferencesGroup(title=_("Karty graficzne"),
@@ -317,9 +324,19 @@ class Window(Adw.ApplicationWindow):
         self.why_lab = Gtk.Label(xalign=0, wrap=True, selectable=True)
         self.why_lab.add_css_class("warning")
         card.append(self.why_lab)
-        self.b_start = Gtk.Button(label=_("Uruchom"))
+        start_menu = Gio.Menu()
+        start_menu.append(_("Uruchom bez okna"), "win.start-headless")
+        self.b_start = Adw.SplitButton(label=_("Uruchom"), menu_model=start_menu,
+                                       dropdown_tooltip=_("Inne sposoby startu"))
         self.b_start.add_css_class("suggested-action")
         self.b_start.connect("clicked", self._start)
+        a = Gio.SimpleAction.new("start-headless", None)
+        a.connect("activate", lambda *_a: self._start(headless=True))
+        self.add_action(a)
+        self.a_headless = a
+        self.b_view = Gtk.Button(label=_("Pokaż w terminalu"),
+                                 tooltip_text=_("Ekran maszyny bez okna w terminalu (reims-ctl view); Ctrl-] rozłącza"))
+        self.b_view.connect("clicked", self._view)
         self.b_stop = Gtk.Button(label=_("Wyłącz"), tooltip_text=_("Zamyka macOS jak z menu Apple; po czasie "
                                                                      "oczekiwania wyłącza maszynę"))
         self.b_stop.connect("clicked", self._stop)
@@ -332,9 +349,21 @@ class Window(Adw.ApplicationWindow):
         self.b_delete = Gtk.Button(label=_("Usuń maszynę…"), tooltip_text=_("Można zostawić pliki na dysku"))
         self.b_delete.add_css_class("destructive-action")
         self.b_delete.connect("clicked", self._remove)
-        for b in (self.b_start, self.b_stop, self.b_force, self.b_resume, self.b_delete):
+        for b in (self.b_stop, self.b_force, self.b_resume, self.b_delete, self.b_view):
             b.add_css_class("pill")
-        card.append(button_box(self.b_start, self.b_stop, self.b_force, self.b_resume, self.b_delete))
+        # start progress: what reims-ctl start is doing, then macOS loading in its window
+        self.prog_box = Gtk.Box(spacing=10, visible=False)
+        self.prog_spin = Adw.Spinner()
+        self.prog_lab = Gtk.Label(xalign=0, hexpand=True, wrap=True)
+        self.prog_time = Gtk.Label()
+        self.prog_time.add_css_class("dim-label")
+        self.prog_time.add_css_class("numeric")
+        self.prog_box.append(self.prog_spin)
+        self.prog_box.append(self.prog_lab)
+        self.prog_box.append(self.prog_time)
+        self.starting = None          # {name, t0, phase} while a start is followed
+        card.append(self.prog_box)
+        card.append(button_box(self.b_start, self.b_stop, self.b_force, self.b_resume, self.b_view, self.b_delete))
         card_clamp = Adw.Clamp(maximum_size=980, tightening_threshold=780, child=card,
                                margin_top=16, margin_start=18, margin_end=18)
         outer.append(card_clamp)
@@ -354,18 +383,33 @@ class Window(Adw.ApplicationWindow):
         self.r_cpus = Adw.SpinRow.new_with_range(1, threads, 1)
         self.r_cpus.set_title(_("Procesory (vCPU)"))
         self.r_cpus.set_subtitle(_("Host ma {n} wątków").format(n=threads))
-        max_ram = max(4, host.meminfo()["total"] // GIB - host.HOST_RESERVE_GIB)
+        max_ram = host.max_vm_ram_gib()
         self.r_ram = Adw.SpinRow.new_with_range(2, max_ram, 1)
         self.r_ram.set_title(_("Pamięć RAM (GiB)"))
-        self.r_ram.set_subtitle(_("Dla systemu zawsze zostaje {r} GiB").format(r=host.HOST_RESERVE_GIB))
+        self.r_ram.set_subtitle(_("Dla systemu zawsze zostaje {r} GiB, a QEMU bierze ok. {q} GiB więcej").format(
+            r=host.HOST_RESERVE_GIB, q=host.QEMU_OVERHEAD_GIB))
         g.add(self.r_cpus)
         g.add(self.r_ram)
         g2 = Adw.PreferencesGroup(title=_("Dźwięk i sieć"))
         self.r_audio = Adw.SwitchRow(title=_("Dźwięk"), subtitle=_("Głośnik i mikrofon przez PipeWire"))
         self.r_net = Adw.SwitchRow(title=_("Sieć"), subtitle=_("NAT przez hosta"))
+        self.r_ssh = Adw.SpinRow.new_with_range(0, 65535, 1)
+        self.r_ssh.set_title(_("Port SSH na hoście"))
+        self.r_ssh.set_subtitle(_("127.0.0.1:port → SSH w macOS (Zdalne logowanie); 0 = wyłączone"))
         g2.add(self.r_audio)
         g2.add(self.r_net)
-        p = self.tabs.add_titled_with_icon(wide_page(g, g2), "hw", _("Sprzęt"), "computer-symbolic")
+        g2.add(self.r_ssh)
+        self.g_fwd = Adw.PreferencesGroup(title=_("Przekierowania portów"),
+                                          description=_("Usługa z macOS dostępna na porcie hosta, np. udostępnianie "
+                                                        "plików (445) albo serwer WWW. Zmiany działają od następnego "
+                                                        "startu."))
+        self.b_fwd_add = Gtk.Button(icon_name="list-add-symbolic", tooltip_text=_("Dodaj przekierowanie"),
+                                    valign=Gtk.Align.CENTER)
+        self.b_fwd_add.add_css_class("flat")
+        self.b_fwd_add.connect("clicked", self._fwd_add)
+        self.g_fwd.set_header_suffix(self.b_fwd_add)
+        self.fwd_rows = []
+        self.tabs.add_titled_with_icon(wide_page(g, g2, self.g_fwd), "hw", _("Sprzęt"), "computer-symbolic")
 
         # -- Display
         g = Adw.PreferencesGroup(title=_("Grafika"))
@@ -381,15 +425,48 @@ class Window(Adw.ApplicationWindow):
                                    model=Gtk.StringList.new([_("auto") if r == "auto" else r
                                                              for r in reims.REFRESH_RATES]))
         self.r_border = Adw.SwitchRow(title=_("Pełny ekran bez ramki"))
-        for r in (self.r_res, self.r_rate, self.r_border):
+        self.r_displays = Adw.SpinRow.new_with_range(1, 4, 1)
+        self.r_displays.set_title(_("Liczba ekranów"))
+        self.r_displays.set_subtitle(_("Każdy ekran macOS we własnym oknie"))
+        for r in (self.r_displays, self.r_res, self.r_rate, self.r_border):
             self.g_window.add(r)
-        self.tabs.add_titled_with_icon(wide_page(g, self.g_window), "display", _("Ekran"),
+        g_in = Adw.PreferencesGroup(title=_("Klawiatura i mysz"),
+                                    description=_("Gdy okno maszyny jest aktywne, klawiatura (także Super i Alt+Tab) "
+                                                  "trafia do macOS. Mysz nie jest więziona: wystarczy wyjechać nią "
+                                                  "z okna."))
+        for title, sub in ((_("Ctrl+Alt+Super"), _("oddaje skróty systemowi, aż znów klikniesz okno maszyny")),
+                           (_("Super"), _("to klawisz ⌘ w macOS")),
+                           (_("Nic nie reaguje?"), _("Najczęściej brakuje pamięci i host używa swapu: zmniejsz RAM "
+                                                    "maszyny w zakładce Sprzęt albo zamknij inne programy. Ekran "
+                                                    "postępu instalacji macOS też nie reaguje na mysz — trzeba "
+                                                    "poczekać.")),):
+            row = Adw.ActionRow(title=title, subtitle=sub, subtitle_lines=4)
+            g_in.add(row)
+        self.tabs.add_titled_with_icon(wide_page(g, self.g_window, g_in), "display", _("Ekran"),
                                        "video-display-symbolic")
         self.edit_rows = (self.r_cpus, self.r_ram, self.r_graphics, self.r_gpu, self.r_res, self.r_rate,
-                          self.r_border, self.r_audio, self.r_net)
+                          self.r_border, self.r_audio, self.r_net, self.r_displays, self.r_ssh)
         for r in self.edit_rows:
             r.connect("notify::value" if isinstance(r, Adw.SpinRow) else
                       "notify::selected" if isinstance(r, Adw.ComboRow) else "notify::active", self._edited)
+
+        # -- Devices: the host's USB devices and whole disks
+        self.g_usb = Adw.PreferencesGroup(title=_("Urządzenia USB"),
+                                          description=_("Urządzenie dane maszynie należy do macOS, gdy maszyna działa, "
+                                                        "i wraca do hosta po jej zatrzymaniu. Działa też w trakcie "
+                                                        "pracy maszyny."))
+        b_dev_refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text=_("Odśwież"),
+                                   valign=Gtk.Align.CENTER)
+        b_dev_refresh.add_css_class("flat")
+        b_dev_refresh.connect("clicked", lambda *_a: self._fill_devices())
+        self.g_usb.set_header_suffix(b_dev_refresh)
+        self.g_hdisk = Adw.PreferencesGroup(title=_("Całe dyski hosta"),
+                                            description=_("Dysk dany maszynie jest dla macOS dyskiem SATA. Dysku, "
+                                                          "którego używa Linux (zamontowanego, swap, LVM, LUKS), "
+                                                          "nie da się dać — zapis z dwóch systemów zniszczyłby dane."))
+        self.dev_rows = []
+        self.tabs.add_titled_with_icon(wide_page(self.g_usb, self.g_hdisk), "devices", _("Urządzenia"),
+                                       "media-removable-symbolic")
 
         # -- Disk and installer
         g = Adw.PreferencesGroup(title=_("Dysk systemowy"))
@@ -457,6 +534,20 @@ class Window(Adw.ApplicationWindow):
                                         subtitle=_("Uruchamia tę maszynę jednym kliknięciem, bez otwierania tej aplikacji"))
         self.r_shortcut.connect("notify::active", self._shortcut_toggled)
         g.add(self.r_shortcut)
+        gh = Adw.PreferencesGroup(title=_("Pomoc i naprawa"))
+        self.r_report = Adw.ActionRow(title=_("Raport błędu"), activatable=True,
+                                      subtitle=_("Pakuje logi, ustawienia i dane hosta do ZIP w Pobranych, do zgłoszenia "
+                                                 "w reims-vgpu"))
+        self.r_report.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+        self.r_report.connect("activated", self._report)
+        self.r_opencore = Adw.ActionRow(title=_("Odśwież OpenCore"), activatable=True,
+                                        subtitle=_("Tworzy obraz OpenCore z zainstalowanej wersji Reims, z tym samym "
+                                                   "„Makiem” (po aktualizacji reims-ctl). Tylko gdy maszyna jest "
+                                                   "wyłączona."))
+        self.r_opencore.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+        self.r_opencore.connect("activated", self._update_opencore)
+        gh.add(self.r_report)
+        gh.add(self.r_opencore)
         gd = Adw.PreferencesGroup(title=_("Usuwanie"),
                                   description=_("Można wybrać, czy zostawić pliki maszyny na dysku."))
         self.b_remove = Gtk.Button(label=_("Usuń maszynę…"), halign=Gtk.Align.START)
@@ -464,10 +555,12 @@ class Window(Adw.ApplicationWindow):
         self.b_remove.add_css_class("pill")
         self.b_remove.connect("clicked", self._remove)
         gd.add(self.b_remove)
-        self.tabs.add_titled_with_icon(wide_page(g, gd), "more", _("Więcej"), "view-more-symbolic")
+        self.tabs.add_titled_with_icon(wide_page(g, gh, gd), "more", _("Więcej"), "view-more-symbolic")
         return outer
 
     def _tab_changed(self, *_a):
+        if self.tabs.get_visible_child_name() == "devices" and self.current:
+            self._fill_devices()
         if self.tabs.get_visible_child_name() == "log" and self.current:
             buf = self.log_view.get_buffer()
             if not buf.get_char_count():
@@ -610,6 +703,8 @@ class Window(Adw.ApplicationWindow):
         rates = list(reims.REFRESH_RATES)
         self.r_rate.set_selected(rates.index(c["refresh_rate"]) if c["refresh_rate"] in rates else 0)
         self.r_border.set_active(c["borderless"])
+        self.r_displays.set_value(c["displays"])
+        self.r_ssh.set_value(c["ssh_port"])
         self.r_audio.set_active(c["audio"])
         self.r_net.set_active(c["network"])
         self.r_shortcut.set_active(os.path.isfile(reims.shortcut_path(v["name"])))
@@ -617,6 +712,9 @@ class Window(Adw.ApplicationWindow):
         self._loading = False
         self.log_view.get_buffer().set_text("")
         self._fill_snapshots()
+        self._fill_forwards()
+        if self.tabs.get_visible_child_name() == "devices":
+            self._fill_devices()
         self._refresh_state()
         self._edited()
 
@@ -631,6 +729,8 @@ class Window(Adw.ApplicationWindow):
         new["resolution"] = self.res_list[self.r_res.get_selected()]
         new["refresh_rate"] = reims.REFRESH_RATES[self.r_rate.get_selected()]
         new["borderless"] = self.r_border.get_active()
+        new["displays"] = int(self.r_displays.get_value())
+        new["ssh_port"] = int(self.r_ssh.get_value())
         new["audio"] = self.r_audio.get_active()
         new["network"] = self.r_net.get_active()
         g = self.r_gpu.get_selected()
@@ -673,6 +773,10 @@ class Window(Adw.ApplicationWindow):
                  c["gpu"] or c["graphics"]]
         if c["graphics"] == "reims-vgpu" and c["resolution"]:
             facts.append(f"{c['resolution']} @ {c['refresh_rate']}")
+        if c["graphics"] == "reims-vgpu" and c["displays"] > 1:
+            facts.append(_("{n} ekrany").format(n=c["displays"]))
+        if c["usb"] or c["host_disks"]:
+            facts.append(_("USB: {u} · dyski: {d}").format(u=len(c["usb"]), d=len(c["host_disks"])))
         if v.get("headless"):
             facts.append(_("bez okna"))
         self.facts_lab.set_label(" · ".join(facts))
@@ -692,7 +796,14 @@ class Window(Adw.ApplicationWindow):
         for r in self.snap_rows:
             for b in getattr(r, "buttons", ()):
                 b.set_sensitive(stopped)
-        self.b_start.set_sensitive(stopped and st != "broken")
+        self.b_start.set_sensitive(stopped and st != "broken" and not self._starting_here())
+        self.a_headless.set_enabled(self.b_start.get_sensitive())
+        self.b_view.set_visible(st == "running" and bool(v.get("headless")))
+        self.b_fwd_add.set_sensitive(stopped)
+        for r in self.fwd_rows:
+            for b in getattr(r, "buttons", ()):
+                b.set_sensitive(stopped)
+        self.r_opencore.set_sensitive(stopped)
         self.b_stop.set_sensitive(st == "running")
         self.b_force.set_sensitive(st in ("running", "paused"))
         self.b_resume.set_visible(st == "paused")
@@ -713,7 +824,7 @@ class Window(Adw.ApplicationWindow):
         self._edited()
 
     # ================================================================== actions
-    def _start(self, *_a):
+    def _start(self, *_a, headless=False):
         ok, msg, d = host.memory_check(self.cfg["memory_mib"] or 4096)
         if not ok:
             alert(self, _("Za mało pamięci"),
@@ -725,31 +836,85 @@ class Window(Adw.ApplicationWindow):
                                       names=", ".join(o["name"] for o in d["others"])))
             dlg.add_response("cancel", _("Anuluj"))
             dlg.add_response("start", _("Uruchom mimo to"))
-            dlg.connect("response", lambda _d, r: r == "start" and self._launch())
+            dlg.connect("response", lambda _d, r: r == "start" and self._launch(headless))
             dlg.present(self)
             return
-        self._launch()
+        self._launch(headless)
 
-    def _launch(self):
+    # ---- start progress
+    def _starting_here(self):
+        return bool(self.starting and self.starting["name"] == self.current and self.starting["phase"] == "ctl")
+
+    def _show_progress(self):
+        """The progress line in the status card for the start being followed, if it is this VM's."""
+        st = self.starting
+        mine = bool(st and st["name"] == self.current)
+        self.prog_box.set_visible(mine)
+        if not mine:
+            return
+        secs = int(time.monotonic() - st["t0"])
+        self.prog_time.set_label(f"{secs // 60}:{secs % 60:02d}")
+        self.prog_lab.set_label(st["text"])
+
+    def _progress_tick(self):
+        st = self.starting
+        if not st:
+            return False
+        if st["phase"] == "boot" and time.monotonic() - st["t_boot"] > 45:
+            self.starting = None                  # macOS has had its time; the window is the guest's now
+            self.prog_box.set_visible(False)
+            return False
+        self._show_progress()
+        return True
+
+    def _launch(self, headless=False):
         name = self.current
+        self.starting = {"name": name, "t0": time.monotonic(), "phase": "ctl", "lines": [],
+                         "text": _("Uruchamiam {name}…").format(name=name)}
         self.b_start.set_sensitive(False)
-        self.toast_msg(_("Uruchamiam {name}…").format(name=name))
+        self.a_headless.set_enabled(False)
+        self._show_progress()
+        GLib.timeout_add(500, self._progress_tick)
+        args = ["start", name] + (["--headless"] if headless else [])
+
+        def on_line(line):
+            GLib.idle_add(got, line)
+
+        def got(line):
+            st = self.starting
+            if st and st["name"] == name and st["phase"] == "ctl":
+                st["lines"].append(line)
+                stage = reims.start_stage(line)
+                st["text"] = (_(stage) + ": " if stage else "") + (line if len(line) < 140 else line[:137] + "…")
+                self._show_progress()
+            return False
 
         def work():
-            rc, out = reims.run(["start", name], timeout=240, ctl=self.ctl)
-            GLib.idle_add(done, rc, out)
+            rc = reims.stream(args, on_line, ctl=self.ctl)
+            GLib.idle_add(done, rc)
 
-        def done(rc, out):
+        def done(rc):
+            st = self.starting
+            out = "\n".join(st["lines"]) if st else ""
             if rc != 0:
-                alert(self, _("Nie udało się uruchomić"), out)
-            elif out:
-                tail = [line for line in out.splitlines() if line.strip()]
-                if tail:
-                    self.toast_msg(tail[-1][:120])
+                self.starting = None
+                self.prog_box.set_visible(False)
+                alert(self, _("Nie udało się uruchomić"), out or str(rc))
+            elif st:
+                st["phase"] = "boot"
+                st["t_boot"] = time.monotonic()
+                st["text"] = (_("Działa bez okna. macOS się ładuje — „Pokaż w terminalu” pokazuje ekran.") if headless
+                              else _("Okno maszyny jest otwarte. macOS się ładuje — to trwa zwykle 1–3 minuty."))
+                self._show_progress()
             self._poll()
             return False
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _view(self, *_a):
+        if not open_in_terminal([self.ctl, "view", self.current]):
+            alert(self, _("Nie znaleziono terminala"),
+                  _("Uruchom w terminalu:") + "\n\n" + reims.pretty(["view", self.current]))
 
     def _stop(self, *_a):
         name = self.current
@@ -909,6 +1074,221 @@ class Window(Adw.ApplicationWindow):
         else:
             reims.remove_shortcut(self.current)
             self.toast_msg(_("Usunięto ikonę z menu aplikacji"))
+
+    # ---- port forwards
+    def _fill_forwards(self):
+        for r in self.fwd_rows:
+            self.g_fwd.remove(r)
+        self.fwd_rows = []
+        fwds = self.cfg.get("forwards") or []
+        if not fwds:
+            row = Adw.ActionRow(title=_("Brak przekierowań"))
+            self.g_fwd.add(row)
+            self.fwd_rows.append(row)
+            return
+        for spec in fwds:
+            f = reims.parse_forward(spec)
+            if f:
+                title = _("Port hosta {h} → port {g} w macOS").format(h=f["host_port"], g=f["guest_port"])
+                sub = f["protocol"].upper() + " · " + (_("widoczny w sieci lokalnej") if f["everywhere"]
+                                                       else _("tylko ten komputer"))
+            else:
+                title, sub = spec, ""
+            row = Adw.ActionRow(title=title, subtitle=sub)
+            b = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text=_("Usuń"), valign=Gtk.Align.CENTER)
+            b.add_css_class("flat")
+            b.connect("clicked", lambda _b, sp=spec: self._fwd_set([x for x in fwds if x != sp]))
+            row.add_suffix(b)
+            row.buttons = (b,)
+            self.g_fwd.add(row)
+            self.fwd_rows.append(row)
+
+    def _fwd_add(self, *_a):
+        d = Adw.AlertDialog(heading=_("Nowe przekierowanie"),
+                            body=_("Połączenie z portem hosta trafi do portu w macOS."))
+        lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        lb.add_css_class("boxed-list")
+        r_host = Adw.SpinRow.new_with_range(1, 65535, 1)
+        r_host.set_title(_("Port hosta"))
+        r_host.set_value(8080)
+        r_guest = Adw.SpinRow.new_with_range(1, 65535, 1)
+        r_guest.set_title(_("Port w macOS"))
+        r_guest.set_value(80)
+        r_proto = Adw.ComboRow(title=_("Protokół"), model=Gtk.StringList.new(["TCP", "UDP"]))
+        r_all = Adw.SwitchRow(title=_("Widoczny w sieci lokalnej"),
+                              subtitle=_("Wyłączone: tylko z tego komputera (127.0.0.1)"))
+        for r in (r_host, r_guest, r_proto, r_all):
+            lb.append(r)
+        d.set_extra_child(lb)
+        d.add_response("cancel", _("Anuluj"))
+        d.add_response("add", _("Dodaj"))
+        d.set_response_appearance("add", Adw.ResponseAppearance.SUGGESTED)
+
+        def resp(_d, r):
+            if r != "add":
+                return
+            spec = reims.make_forward(("tcp", "udp")[r_proto.get_selected()], int(r_host.get_value()),
+                                      int(r_guest.get_value()), r_all.get_active())
+            self._fwd_set(list(self.cfg.get("forwards") or []) + [spec])
+        d.connect("response", resp)
+        d.present(self)
+
+    def _fwd_set(self, forwards):
+        rc, out = reims.run(reims.forward_args(self.current, forwards), timeout=60, ctl=self.ctl)
+        if rc != 0:
+            alert(self, _("Nie udało się zapisać"), out)
+        else:
+            self.toast_msg(_("Zapisano. Działa od następnego startu."))
+        self._load_vm()
+
+    # ---- USB devices and whole disks
+    def _fill_devices(self):
+        for g, r in self.dev_rows:
+            g.remove(r)
+        self.dev_rows = []
+        name = self.current
+        for g in (self.g_usb, self.g_hdisk):
+            row = Adw.ActionRow(title=_("Sprawdzam…"))
+            g.add(row)
+            self.dev_rows.append((g, row))
+
+        def work():
+            rc_u, out_u = reims.run(["usb"], timeout=20, ctl=self.ctl)
+            rc_d, out_d = reims.run(["disks"], timeout=20, ctl=self.ctl)
+            GLib.idle_add(done, rc_u, out_u, rc_d, out_d)
+
+        def done(rc_u, out_u, rc_d, out_d):
+            if name != self.current:
+                return False
+            for g, r in self.dev_rows:
+                g.remove(r)
+            self.dev_rows = []
+            self._fill_usb(reims.parse_usb(out_u) if rc_u == 0 else None, out_u)
+            self._fill_hdisks(reims.parse_disks(out_d) if rc_d == 0 else None, out_d)
+            return False
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _dev_row(self, group, title, subtitle, active, sensitive, on_toggle):
+        row = Adw.SwitchRow(title=GLib.markup_escape_text(title), subtitle=GLib.markup_escape_text(subtitle),
+                            subtitle_lines=3)
+        row.set_active(active)
+        row.set_sensitive(sensitive)
+        row.connect("notify::active", lambda r, _p: on_toggle(r))
+        group.add(row)
+        self.dev_rows.append((group, row))
+        return row
+
+    def _fill_usb(self, devices, out):
+        if devices is None:
+            row = Adw.ActionRow(title=_("Nie udało się odczytać urządzeń USB"), subtitle=out[:300], subtitle_lines=4)
+            self.g_usb.add(row)
+            self.dev_rows.append((self.g_usb, row))
+            return
+        chosen = {u["id"].lower(): u for u in self.cfg.get("usb") or []}
+        for dev in devices:
+            sub = dev["id"] + (" · " + dev["notes"] if dev["notes"] else "")
+            if reims.usb_is_input(dev):
+                sub += " · " + _("klawiatura/mysz — host jej nie użyje, gdy maszyna działa")
+            self._dev_row(self.g_usb, dev["name"], sub, dev["id"] in chosen, True,
+                          lambda r, d=dev: self._usb_toggle(r, d))
+        for uid, u in chosen.items():
+            if not any(d["id"] == uid for d in devices):
+                self._dev_row(self.g_usb, u.get("name") or uid, uid + " · " + _("nie jest podłączone"), True, True,
+                              lambda r, d={"id": uid, "name": u.get("name") or uid, "notes": ""}: self._usb_toggle(r, d))
+        if not devices and not chosen:
+            row = Adw.ActionRow(title=_("Brak urządzeń USB do dania maszynie"))
+            self.g_usb.add(row)
+            self.dev_rows.append((self.g_usb, row))
+
+    def _usb_toggle(self, row, dev):
+        add = row.get_active()
+        if add and reims.usb_is_input(dev):
+            d = Adw.AlertDialog(heading=_("Dać maszynie „{n}”?").format(n=dev["name"]),
+                                body=_("To klawiatura lub mysz. Gdy maszyna działa, będzie działać tylko w macOS, "
+                                       "nie w Linuksie. Wróci do hosta po zatrzymaniu maszyny."))
+            d.add_response("cancel", _("Anuluj"))
+            d.add_response("give", _("Daj maszynie"))
+            d.set_response_appearance("give", Adw.ResponseAppearance.DESTRUCTIVE)
+
+            def resp(_d, r):
+                if r == "give":
+                    self._dev_cmd(["usb", self.current, "--add", dev["id"]])
+                else:
+                    self._fill_devices()
+            d.connect("response", resp)
+            d.present(self)
+            return
+        self._dev_cmd(["usb", self.current, "--add" if add else "--remove", dev["id"]])
+
+    def _fill_hdisks(self, disks, out):
+        if disks is None:
+            row = Adw.ActionRow(title=_("Nie udało się odczytać dysków"), subtitle=out[:300], subtitle_lines=4)
+            self.g_hdisk.add(row)
+            self.dev_rows.append((self.g_hdisk, row))
+            return
+        chosen = {d["path"]: d for d in self.cfg.get("host_disks") or []}
+        for dk in disks:
+            on = dk["path"] in chosen
+            sub = dk["path"] + (" · " + dk["notes"] if dk["notes"] else "")
+            self._dev_row(self.g_hdisk, dk["name"], sub, on, dk["usable"] or on,
+                          lambda r, d=dk: self._dev_cmd(["disks", self.current,
+                                                         "--add" if r.get_active() else "--remove", d["path"]]))
+        for path, dk in chosen.items():
+            if not any(d["path"] == path for d in disks):
+                self._dev_row(self.g_hdisk, dk.get("name") or path, path + " · " + _("nie jest podłączony"), True,
+                              True, lambda r, p=path: self._dev_cmd(["disks", self.current, "--remove", p]))
+        if not disks and not chosen:
+            row = Adw.ActionRow(title=_("Brak dysków"))
+            self.g_hdisk.add(row)
+            self.dev_rows.append((self.g_hdisk, row))
+
+    def _dev_cmd(self, args):
+        rc, out = reims.run(args, timeout=60, ctl=self.ctl)
+        if rc != 0:
+            alert(self, _("Nie udało się"), out)
+        elif out:
+            self.toast_msg(out.splitlines()[-1][:140])
+        self.cfg = reims.summary(reims.load_config(self.vm_dir), self.vm_dir)
+        self._fill_devices()
+        self._refresh_state()
+
+    # ---- report, OpenCore, reims-ctl update
+    def _report(self, *_a):
+        TaskDialog(self, _("Raport błędu"), ["report", self.current],
+                   on_done=lambda ok, out: ok and self._open_downloads(), stoppable=False)
+
+    def _open_downloads(self):
+        path = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) or os.path.expanduser("~")
+        Gtk.FileLauncher.new(Gio.File.new_for_path(path)).launch(self, None, None)
+
+    def _update_opencore(self, *_a):
+        d = Adw.AlertDialog(heading=_("Odświeżyć OpenCore?"),
+                            body=_("reims-ctl zastąpi obraz OpenCore maszyny nowym, z tym samym numerem seryjnym "
+                                   "„Maca”. Zrób to po aktualizacji reims-ctl albo gdy raport tak radzi."))
+        d.add_response("cancel", _("Anuluj"))
+        d.add_response("go", _("Odśwież"))
+        d.set_response_appearance("go", Adw.ResponseAppearance.SUGGESTED)
+        d.connect("response", lambda _d, r: r == "go" and TaskDialog(
+            self, "OpenCore", ["update-opencore", self.current], on_done=lambda ok, out: self._load_vm(),
+            stoppable=False))
+        d.present(self)
+
+    def _update_reims(self, *_a):
+        d = Adw.AlertDialog(heading=_("Aktualizować reims-ctl?"),
+                            body=_("„reims-ctl update” pobierze nową wersję z repozytorium, z którego go "
+                                   "zainstalowano, i zbuduje go razem z QEMU (to może potrwać). Otworzy się "
+                                   "terminal; jeśli poprosi o hasło, wpisujesz je sam. Działające maszyny zostają "
+                                   "na starej wersji do następnego startu."))
+        d.add_response("cancel", _("Anuluj"))
+        d.add_response("go", _("Aktualizuj w terminalu"))
+        d.set_response_appearance("go", Adw.ResponseAppearance.SUGGESTED)
+
+        def resp(_d, r):
+            if r == "go" and not open_in_terminal([self.ctl, "update"]):
+                alert(self, _("Nie znaleziono terminala"), _("Uruchom w terminalu:") + "\n\n" + reims.pretty(["update"]))
+        d.connect("response", resp)
+        d.present(self)
 
     # ---- log
     def _load_log(self, serial=False):

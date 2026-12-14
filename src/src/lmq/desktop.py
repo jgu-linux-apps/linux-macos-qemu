@@ -77,27 +77,111 @@ def apply_icon(dark=None):
 _BUS = None          # keep the connection: GIO holds the shared bus only weakly, and the owned name
                      # is released as soon as the connection is finalised
 
+HELPER_NAME = APP_ID + ".Helper"                # the session helper's bus name (since 0.3.0)
+OLD_HELPER_NAMES = (APP_ID + ".IconSync",)      # 0.2.x helpers: icon sync only, replaced by the new one
+HELPER_PATH = "/io/github/jgu/LinuxMacosQemu/Helper"
+HELPER_IFACE = APP_ID + ".Helper"
+CODE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-def _single_instance():
+
+def _call(bus, method, args, reply):
+    return bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", method,
+                         GLib.Variant(*args) if args else None, GLib.VariantType(reply), Gio.DBusCallFlags.NONE,
+                         3000, None).unpack()[0]
+
+
+def _owner_pid(bus, name):
+    try:
+        return _call(bus, "GetConnectionUnixProcessID", ("(s)", (name,)), "(u)")
+    except GLib.Error:
+        return 0                                 # nobody owns it
+
+
+def is_helper_process(pid, proc="/proc"):
+    """Is pid a linux-macos-qemu session helper (never end any other process)?"""
+    try:
+        with open(os.path.join(proc, str(pid), "cmdline"), "rb") as f:
+            argv = f.read().split(b"\0")
+    except OSError:
+        return False
+    return b"--icon-sync-watch" in argv and any(b"linux-macos-qemu" in a for a in argv)
+
+
+def process_start(pid, proc="/proc"):
+    """When pid started, in seconds since the epoch (0 when unknown)."""
+    try:
+        with open(os.path.join(proc, str(pid), "stat"), encoding="utf-8") as f:
+            ticks = int(f.read().rsplit(")", 1)[1].split()[19])
+        with open(os.path.join(proc, "stat"), encoding="utf-8") as f:
+            btime = next(int(line.split()[1]) for line in f if line.startswith("btime"))
+        return btime + ticks / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError, StopIteration):
+        return 0
+
+
+def code_mtime(code_dir=CODE_DIR):
+    """When this code was installed: the newest of its modules' modification times."""
+    newest = 0
+    for dirpath, _d, files in os.walk(code_dir):
+        for fn in files:
+            if fn.endswith(".py"):
+                try:
+                    newest = max(newest, os.stat(os.path.join(dirpath, fn)).st_mtime)
+                except OSError:
+                    pass
+    return newest
+
+
+def outdated(pid, proc="/proc", code_dir=CODE_DIR):
+    """A helper that started before this code was installed runs the older version still in its memory."""
+    started = process_start(pid, proc)
+    return bool(started) and started < code_mtime(code_dir)
+
+
+def _end(pid):
+    import signal
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        pass
+
+
+def single_instance():
+    """Claims the helper's bus name. A 0.2.x helper (".IconSync") is ended, and so is a helper that runs code
+    older than the installed one (after an upgrade); a current one keeps running and this one gives way."""
     global _BUS
+    import time
     try:
         bus = _BUS = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        res = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
-                            GLib.Variant("(su)", (APP_ID + ".IconSync", 4)), GLib.VariantType("(u)"),
-                            Gio.DBusCallFlags.NONE, 3000, None)
-        return res.unpack()[0] in (1, 4)
+        for old in OLD_HELPER_NAMES:
+            pid = _owner_pid(bus, old)
+            if pid and is_helper_process(pid):
+                _end(pid)
+        for _attempt in range(16):
+            if _call(bus, "RequestName", ("(su)", (HELPER_NAME, 4)), "(u)") in (1, 4):
+                return True
+            pid = _owner_pid(bus, HELPER_NAME)
+            if not (pid and is_helper_process(pid) and outdated(pid)):
+                return False                     # a current helper runs: one is enough
+            _end(pid)
+            time.sleep(0.25)                     # until it has let the name go
+        return False
     except GLib.Error:
         return True
 
 
+def quit_helper():
+    """Asks the running helper (tray, icon sync) to end: the app's Quit ends everything but running VMs."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        bus.call_sync(HELPER_NAME, HELPER_PATH, HELPER_IFACE, "Quit", None, None,
+                      Gio.DBusCallFlags.NO_AUTO_START, 1500, None)
+        return True
+    except GLib.Error:
+        return False
+
+
 def watch():
-    if not _single_instance():
-        return
-    apply_icon()
-    src = Gio.SettingsSchemaSource.get_default()
-    if not (src and src.lookup("org.gnome.desktop.interface", True)):
-        return
-    s = Gio.Settings.new("org.gnome.desktop.interface")
-    s.connect("changed::color-scheme", lambda *_: apply_icon())
-    s.connect("changed::gtk-theme", lambda *_: apply_icon())
-    GLib.MainLoop().run()
+    """The session helper: icon sync, tray and notifications (background.run)."""
+    from . import background
+    background.run()

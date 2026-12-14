@@ -29,14 +29,15 @@ Part of the **JGu Linux Apps** series. Created by: JGu · Supported by Claude.
 | Area | What it does |
 |---|---|
 | **Machines** | Every Reims VM with its state (stopped, running, paused, broken), refreshed every few seconds |
-| **Start / Shut down / Force stop / Resume** | `reims-ctl start` opens the VM in its own window. Shut down quits macOS cleanly, and Force stop powers it off at once. Resume continues a VM that QEMU paused because the host disk was full |
-| **Tabs per machine** | **Hardware** (CPUs, RAM, sound, network) · **Display** (Reims vGPU or VMware SVGA, GPU, resolution, refresh rate, borderless) · **Disk** (disk file, folder, installer insert/eject) · **Snapshots** (take, restore, delete) · **Log** (QEMU log or serial console) · **More** (GNOME shortcut, delete) |
+| **Start / Shut down / Force stop / Resume** | `reims-ctl start` opens the VM in its own window, with live progress and a timer on the machine card. **Start without a window** (the arrow next to Start) runs it headless, and **Show in a terminal** opens its screen with `reims-ctl view`. Shut down quits macOS cleanly, and Force stop powers it off at once. Resume continues a VM that QEMU paused because the host disk was full |
+| **Tabs per machine** | **Hardware** (CPUs, RAM, sound, network, SSH port, port forwards) · **Display** (Reims vGPU or VMware SVGA, GPU, 1–4 displays, resolution, refresh rate, borderless, keyboard and mouse tips) · **Devices** (the host's USB devices and whole disks, given to the VM with one switch, also while it runs) · **Disk** (disk file, folder, installer insert/eject) · **Snapshots** (take, restore, delete) · **Log** (QEMU log or serial console) · **More** (GNOME shortcut, bug report zip, OpenCore refresh, delete) |
 | **Unsaved changes bar** | Setting changes are collected and applied with one `reims-ctl set`. They take effect at the next start |
-| **New machine wizard** | Tabs **Source**, **Hardware** and **Display**. Source is one of: download from Apple (Tahoe 26 down to Big Sur 11; the recovery image is about 1 GB, a full offline installer 13–20 GB), your own installer image (`.dmg`, `.img`, `.iso`), or a disk that already has macOS. The `reims-ctl create` output is shown live, and the run can be stopped |
+| **New machine wizard** | Tabs **Source**, **Hardware**, **Display** and **Devices** (USB devices and whole disks, given to the machine right after it is made). A new machine never starts by itself: you start it with **Start** when it is set up. Source is one of: download from Apple (Tahoe 26 down to Big Sur 11; the recovery image is about 1 GB, a full offline installer 13–20 GB), your own installer image (`.dmg`, `.img`, `.iso`), or a disk that already has macOS. The `reims-ctl create` output is shown live, and the run can be stopped |
 | **GNOME shortcut** | One switch adds a "macOS NAME" icon to the app menu that starts that VM directly |
 | **Delete** | From the machine card, from a right-click on the list, or on the More tab. Choose between "list only" (keeps the files) and "delete everything" |
-| **Host check** | **Diagnosis** shows `reims-ctl doctor` as a checklist, with a copy button for each suggested `sudo` command. **GPU and memory** shows the GPUs a VM can use and the free RAM. **Downloads** lists the downloaded installers, with delete |
-| **Memory guard** | Blocks a start when less than 4 GiB of RAM would stay free for the host, and asks first when another QEMU VM is running |
+| **Tray icon** | Lists the machines with their state, starts and shuts them down, and opens the app, also while the app is closed (a session helper). A notification says when a machine stops. **Quit** (in the tray or the app's menu) ends the app and the tray helper; running machines keep running. Can be turned off in Settings |
+| **Host check** | **Diagnosis** shows `reims-ctl doctor` as a checklist, with a copy button for each suggested `sudo` command, and **Update reims-ctl** runs `reims-ctl update` in a terminal. **GPU and memory** shows the GPUs a VM can use and the free RAM. **Downloads** lists the downloaded installers, with delete |
+| **Memory guard** | Counts about 2 GiB that QEMU and the GPU library take beside the guest's RAM, and blocks a start when less than 4 GiB would stay free for the host: a host that swaps makes macOS stop answering the keyboard and mouse. Asks first when another QEMU VM is running |
 | **Languages** | English and Polish |
 | **Aurora theme** | Light and dark, themed title bar, light and dark icon |
 
@@ -74,7 +75,8 @@ Reims keeps them: `~/.local/share/reims-ctl/vms`.
 - Tested on one machine: AMD Ryzen with an NVIDIA RTX laptop GPU, Ubuntu with GNOME.
 - Text from `reims-ctl doctor`, `gpus` and `snapshot list` is read by matching its layout, so a future
   Reims version that changes it may need an app update.
-- No USB passthrough, disk passthrough or multi-display settings in the GUI yet (`reims-ctl` has them).
+- Plugging displays in and out of a running VM (`reims-ctl displays`) and the arm64 (IPSW) VMs are not in the GUI.
+- The text of `reims-ctl usb` and `disks` is read by its layout too.
 
 ## Build and test
 
@@ -90,6 +92,15 @@ Python 3 + GTK 4 / libadwaita, on top of `reims-ctl`. Shipped as a `.deb` packag
 
 ## Version history
 
+- **0.3.2-alpha** — **Quit** in the tray menu, and the app's own Quit (Ctrl+Q) ends the tray helper too;
+  running machines keep running. A new helper replaces an older one (also the 0.2.x icon helper) after an
+  upgrade, so only one runs.
+- **0.3.1-alpha** — a new machine no longer starts by itself after it is made (no `--start`); the wizard has
+  a **Devices** tab for USB devices and whole disks, given right after the machine is made.
+- **0.3.0-alpha** — USB devices and whole disks, 1–4 displays, SSH port and port forwards; start progress,
+  start without a window and `reims-ctl view` in a terminal; bug report, OpenCore refresh and `reims-ctl
+  update`; a tray icon with the machines (also while the app is closed) and a notification when one stops;
+  the memory guard counts QEMU's own share; AppStream metadata; CI on `actions/checkout@v5`.
 - **0.2.0-alpha** — first public version. Licence GPL-3.0-or-later. The old plain-QEMU code is removed.
 - **0.1.x** — the GUI moved to Reims vGPU, with tabs and delete from the card or list (private).
 - **0.0.x** — first experiments with plain QEMU and a self-built OpenCore. macOS reset at the kernel

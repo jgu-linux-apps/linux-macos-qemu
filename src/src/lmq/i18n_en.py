@@ -2,10 +2,6 @@
 EN = {
     "Licencja Apple dopuszcza maszyny wirtualne macOS tylko na sprzęcie Apple.":
         "Apple's licence allows macOS virtual machines only on Apple hardware.",
-    "Za dużo RAM dla VM: komputer ma {total:.1f} GiB, a dla systemu musi zostać {reserve} GiB.":
-        "Too much RAM for the VM: the computer has {total:.1f} GiB and {reserve} GiB must stay for the system.",
-    "Za mało wolnej pamięci: dostępne {avail:.1f} GiB, VM potrzebuje {need:.1f} GiB, a dla systemu musi zostać {reserve} GiB.":
-        "Not enough free memory: {avail:.1f} GiB available, the VM needs {need:.1f} GiB and {reserve} GiB must stay for the system.",
     "Działają inne maszyny: {names}.":
         "Other machines are running: {names}.",
     "Uwaga: działają inne maszyny wirtualne: {names}.":
@@ -306,8 +302,6 @@ EN = {
         "automatic",
     "Inne":
         "Other",
-    "Uruchom od razu po utworzeniu":
-        "Start right after creating",
     "Nazwa: litery, cyfry, spacja, kropka, myślnik lub podkreślnik (do 40 znaków).":
         "Name: letters, digits, space, dot, dash or underscore (up to 40 characters).",
     "Maszyna o tej nazwie już jest.":
@@ -316,8 +310,6 @@ EN = {
         "Choose an installer image.",
     "Wybierz dysk z macOS.":
         "Choose a disk with macOS.",
-    "Wyłącz „Uruchom od razu” albo zmniejsz RAM.":
-        "Turn off “Start right after creating” or lower the RAM.",
     "{gb} GB":
         "{gb} GB",
     "ok. 1 GB (obraz odzyskiwania; resztę macOS pobierze instalator)":
@@ -398,4 +390,201 @@ EN = {
         "You can keep the files on disk",
     "Najpierw wyłącz maszynę":
         "Shut the machine down first",
+    # 0.3.0
+    'Za dużo RAM dla VM: komputer ma {total:.1f} GiB; QEMU bierze ok. {extra} GiB ponad RAM maszyny, a dla systemu musi zostać {reserve} GiB.':
+        "Too much RAM for the VM: the computer has {total:.1f} GiB; QEMU takes about {extra} GiB beyond the machine's RAM, and {reserve} GiB must stay for the system.",
+    'Za mało wolnej pamięci: dostępne {avail:.1f} GiB, VM z QEMU potrzebuje ok. {need:.1f} GiB, a dla systemu musi zostać {reserve} GiB. Bez tego system zaczyna używać swapu, a macOS przestaje reagować na mysz i klawiaturę.':
+        'Not enough free memory: {avail:.1f} GiB available, the VM with QEMU needs about {need:.1f} GiB and {reserve} GiB must stay for the system. Without that the system starts swapping and macOS stops responding to the mouse and keyboard.',
+    'Otwórz {app}':
+        'Open {app}',
+    'działa':
+        'running',
+    'wstrzymana':
+        'paused',
+    'uszkodzona':
+        'broken',
+    'zatrzymana':
+        'stopped',
+    'Ukryj ikonę w zasobniku':
+        'Hide the tray icon',
+    '{name} zatrzymana':
+        '{name} stopped',
+    'Maszyna macOS nie działa.':
+        'The macOS machine is not running.',
+    'Działa: {names}':
+        'Running: {names}',
+    'Żadna maszyna nie działa':
+        'No machine is running',
+    'Nie uruchomiono {name}':
+        '{name} not started',
+    'Nie udało się uruchomić {name}':
+        'Could not start {name}',
+    'Nie udało się wyłączyć {name}':
+        'Could not shut down {name}',
+    'Ikona w zasobniku ukryta':
+        'Tray icon hidden',
+    'Włączysz ją znów w Ustawieniach aplikacji.':
+        "Turn it back on in the app's Settings.",
+    'Aktualizuj reims-ctl…':
+        'Update reims-ctl…',
+    'reims-ctl update w terminalu: pobiera i buduje nową wersję Reims':
+        'reims-ctl update in a terminal: downloads and builds the new Reims version',
+    'Uruchom bez okna':
+        'Start without a window',
+    'Inne sposoby startu':
+        'Other ways to start',
+    'Pokaż w terminalu':
+        'Show in a terminal',
+    'Ekran maszyny bez okna w terminalu (reims-ctl view); Ctrl-] rozłącza':
+        "The windowless machine's screen in a terminal (reims-ctl view); Ctrl-] disconnects",
+    'Dla systemu zawsze zostaje {r} GiB, a QEMU bierze ok. {q} GiB więcej':
+        '{r} GiB always stays for the system, and QEMU takes about {q} GiB more',
+    'Port SSH na hoście':
+        'SSH port on the host',
+    '127.0.0.1:port → SSH w macOS (Zdalne logowanie); 0 = wyłączone':
+        '127.0.0.1:port → SSH in macOS (Remote Login); 0 = off',
+    'Przekierowania portów':
+        'Port forwards',
+    'Usługa z macOS dostępna na porcie hosta, np. udostępnianie plików (445) albo serwer WWW. Zmiany działają od następnego startu.':
+        'A macOS service reachable on a host port, such as file sharing (445) or a web server. Changes apply from the next start.',
+    'Dodaj przekierowanie':
+        'Add a forward',
+    'Liczba ekranów':
+        'Displays',
+    'Każdy ekran macOS we własnym oknie':
+        'Each macOS display in a window of its own',
+    'Klawiatura i mysz':
+        'Keyboard and mouse',
+    'Gdy okno maszyny jest aktywne, klawiatura (także Super i Alt+Tab) trafia do macOS. Mysz nie jest więziona: wystarczy wyjechać nią z okna.':
+        "While the machine's window is active, the keyboard (Super and Alt+Tab too) goes to macOS. The mouse is never held: just move it out of the window.",
+    'Ctrl+Alt+Super':
+        'Ctrl+Alt+Super',
+    'oddaje skróty systemowi, aż znów klikniesz okno maszyny':
+        "gives the shortcuts back to the system until you click the machine's window again",
+    'Super':
+        'Super',
+    'to klawisz ⌘ w macOS':
+        'is the ⌘ key in macOS',
+    'Nic nie reaguje?':
+        'Nothing responds?',
+    'Najczęściej brakuje pamięci i host używa swapu: zmniejsz RAM maszyny w zakładce Sprzęt albo zamknij inne programy. Ekran postępu instalacji macOS też nie reaguje na mysz — trzeba poczekać.':
+        "Most often memory runs short and the host swaps: lower the machine's RAM on the Hardware tab or close other programs. The macOS install progress screen does not take the mouse either — wait for it.",
+    'Urządzenia USB':
+        'USB devices',
+    'Urządzenie dane maszynie należy do macOS, gdy maszyna działa, i wraca do hosta po jej zatrzymaniu. Działa też w trakcie pracy maszyny.':
+        'A device given to the machine belongs to macOS while the machine runs, and comes back to the host when it stops. Works while the machine runs, too.',
+    'Odśwież':
+        'Refresh',
+    'Całe dyski hosta':
+        "The host's whole disks",
+    'Dysk dany maszynie jest dla macOS dyskiem SATA. Dysku, którego używa Linux (zamontowanego, swap, LVM, LUKS), nie da się dać — zapis z dwóch systemów zniszczyłby dane.':
+        "A disk given to the machine is a SATA disk to macOS. A disk Linux uses (mounted, swap, LVM, LUKS) can't be given — two systems writing it would destroy its data.",
+    'Urządzenia':
+        'Devices',
+    'Pomoc i naprawa':
+        'Help and repair',
+    'Raport błędu':
+        'Bug report',
+    'Pakuje logi, ustawienia i dane hosta do ZIP w Pobranych, do zgłoszenia w reims-vgpu':
+        'Zips the logs, settings and host details into Downloads, for a reims-vgpu issue',
+    'Odśwież OpenCore':
+        'Refresh OpenCore',
+    'Tworzy obraz OpenCore z zainstalowanej wersji Reims, z tym samym „Makiem” (po aktualizacji reims-ctl). Tylko gdy maszyna jest wyłączona.':
+        'Makes the OpenCore image from the installed Reims version, presenting the same "Mac" (after a reims-ctl update). Only while the machine is off.',
+    '{n} ekrany':
+        '{n} displays',
+    'USB: {u} · dyski: {d}':
+        'USB: {u} · disks: {d}',
+    'Działa bez okna. macOS się ładuje — „Pokaż w terminalu” pokazuje ekran.':
+        'Running without a window. macOS is loading — "Show in a terminal" shows its screen.',
+    'Okno maszyny jest otwarte. macOS się ładuje — to trwa zwykle 1–3 minuty.':
+        "The machine's window is open. macOS is loading — this usually takes 1–3 minutes.",
+    'Nie znaleziono terminala':
+        'No terminal found',
+    'Uruchom w terminalu:':
+        'Run in a terminal:',
+    'Brak przekierowań':
+        'No forwards',
+    'Port hosta {h} → port {g} w macOS':
+        'Host port {h} → port {g} in macOS',
+    'widoczny w sieci lokalnej':
+        'visible on the local network',
+    'tylko ten komputer':
+        'this computer only',
+    'Nowe przekierowanie':
+        'New forward',
+    'Połączenie z portem hosta trafi do portu w macOS.':
+        'A connection to the host port reaches the port in macOS.',
+    'Port hosta':
+        'Host port',
+    'Port w macOS':
+        'Port in macOS',
+    'Protokół':
+        'Protocol',
+    'Widoczny w sieci lokalnej':
+        'Visible on the local network',
+    'Wyłączone: tylko z tego komputera (127.0.0.1)':
+        'Off: from this computer only (127.0.0.1)',
+    'Dodaj':
+        'Add',
+    'Nie udało się odczytać urządzeń USB':
+        'Could not read the USB devices',
+    'klawiatura/mysz — host jej nie użyje, gdy maszyna działa':
+        "keyboard/mouse — the host can't use it while the machine runs",
+    'nie jest podłączone':
+        'not plugged in',
+    'Brak urządzeń USB do dania maszynie':
+        'No USB devices to give the machine',
+    'Dać maszynie „{n}”?':
+        'Give "{n}" to the machine?',
+    'To klawiatura lub mysz. Gdy maszyna działa, będzie działać tylko w macOS, nie w Linuksie. Wróci do hosta po zatrzymaniu maszyny.':
+        'It is a keyboard or mouse. While the machine runs it works only in macOS, not in Linux. It comes back to the host when the machine stops.',
+    'Daj maszynie':
+        'Give to the machine',
+    'Nie udało się odczytać dysków':
+        'Could not read the disks',
+    'nie jest podłączony':
+        'not attached',
+    'Brak dysków':
+        'No disks',
+    'Odświeżyć OpenCore?':
+        'Refresh OpenCore?',
+    'reims-ctl zastąpi obraz OpenCore maszyny nowym, z tym samym numerem seryjnym „Maca”. Zrób to po aktualizacji reims-ctl albo gdy raport tak radzi.':
+        'reims-ctl replaces the machine\'s OpenCore image with a new one with the same "Mac" serial number. Do it after a reims-ctl update or when a report advises it.',
+    'Aktualizować reims-ctl?':
+        'Update reims-ctl?',
+    '„reims-ctl update” pobierze nową wersję z repozytorium, z którego go zainstalowano, i zbuduje go razem z QEMU (to może potrwać). Otworzy się terminal; jeśli poprosi o hasło, wpisujesz je sam. Działające maszyny zostają na starej wersji do następnego startu.':
+        '"reims-ctl update" pulls the new version from the repository it was installed from and builds it with its QEMU (this can take a while). A terminal opens; if it asks for a password, you type it yourself. Running machines keep the old version until their next start.',
+    'Aktualizuj w terminalu':
+        'Update in a terminal',
+    'Zasobnik':
+        'Tray',
+    'Ikona w zasobniku':
+        'Tray icon',
+    'Lista maszyn, start i wyłączanie z górnego paska, także gdy ta aplikacja jest zamknięta. Powiadomienie, gdy maszyna się zatrzyma.':
+        'The machines, start and shut down from the top bar, also while this app is closed. A notification when a machine stops.',
+    'Czekam na okno maszyny':
+        "Waiting for the machine's window",
+    'Maszyna wystartowała':
+        'The machine started',
+    'Pobieram':
+        'Downloading',
+    'Przygotowuję OpenCore':
+        'Preparing OpenCore',
+    'Przygotowuję dysk':
+        'Preparing the disk',
+    'Uruchamiam QEMU':
+        'Starting QEMU',
+    'Przygotowuję GPU':
+        'Preparing the GPU',
+    # 0.3.1
+    'Zaznaczone urządzenia dostanie nowa maszyna. Należą do macOS, gdy maszyna działa. Zmienisz to później w zakładce Urządzenia.':
+        'The new machine gets the devices you switch on. They belong to macOS while the machine runs. Change it later on the Devices tab.',
+    'Nie wszystkie urządzenia przypisano':
+        'Not every device was given',
+    'Maszyna jest utworzona, ale reims-ctl odmówił części urządzeń. Popraw to w zakładce Urządzenia.':
+        'The machine is made, but reims-ctl refused some devices. Fix it on the Devices tab.',
+    # 0.3.2
+    'Zakończ (maszyny działają dalej)':
+        'Quit (machines keep running)',
 }
