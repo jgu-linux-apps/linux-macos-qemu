@@ -2,7 +2,7 @@
 
 **A GNOME app for running macOS virtual machines on Linux, with GPU acceleration.**
 
-> ⚠️ **Alpha.** This is an early test version. Expect rough edges, and keep backups (snapshots) of any machine you care about.
+> ✅ **Version 1.0.0.** The first stable version. Keep snapshots of any machine you care about, as with any VM.
 
 > 🧩 **This is only a GUI front end.** All the real work (QEMU, OpenCore, the virtual GPU with Metal drivers, sound and display windows) is done by
 > [**Reims vGPU**](https://github.com/steelbrain/reims-vgpu) and its command-line tool `reims-ctl`, by its own authors.
@@ -70,7 +70,7 @@ Reims keeps them: `~/.local/share/reims-ctl/vms`.
 - Reims vGPU (`reims-ctl` in `PATH` or `~/.cargo/bin`) with a Vulkan GPU it supports
 - Python 3.11+, GTK 4, libadwaita 1.5+
 
-## Known limitations (alpha)
+## Known limitations
 
 - Tested on one machine: AMD Ryzen with an NVIDIA RTX laptop GPU, Ubuntu with GNOME.
 - Text from `reims-ctl doctor`, `gpus` and `snapshot list` is read by matching its layout, so a future
@@ -92,6 +92,7 @@ Python 3 + GTK 4 / libadwaita, on top of `reims-ctl`. Shipped as a `.deb` packag
 
 ## Version history
 
+- **1.0.0** — first stable version: the features of 0.3.2-alpha, tested in daily use, without the alpha label.
 - **0.3.2-alpha** — **Quit** in the tray menu, and the app's own Quit (Ctrl+Q) ends the tray helper too;
   running machines keep running. A new helper replaces an older one (also the 0.2.x icon helper) after an
   upgrade, so only one runs.

@@ -83,6 +83,11 @@
     <binary>linux-macos-qemu</binary>
   </provides>
   <releases>
+    <release version="1.0.0" date="2026-12-19">
+      <description>
+        <p>First stable version: the features of 0.3.2-alpha without the alpha label.</p>
+      </description>
+    </release>
     <release version="0.3.2~alpha" date="2026-12-14">
       <description>
         <p>Quit in the tray menu; the app's Quit ends the tray helper too; only one helper runs after an upgrade.</p>
