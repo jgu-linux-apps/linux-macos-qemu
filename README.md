@@ -2,7 +2,7 @@
 
 **A GNOME app for running macOS virtual machines on Linux, with GPU acceleration.**
 
-> ✅ **Version 1.1.0.** Stable, now with a shared folder. Keep snapshots of any machine you care about, as with any VM.
+> ✅ **Version 1.1.1.** Stable, now with a shared folder. Keep snapshots of any machine you care about, as with any VM.
 
 > 🧩 **This is only a GUI front end.** All the real work (QEMU, OpenCore, the virtual GPU with Metal drivers, sound and display windows) is done by
 > [**Reims vGPU**](https://github.com/steelbrain/reims-vgpu) and its command-line tool `reims-ctl`, by its own authors.
@@ -80,7 +80,8 @@ Reims keeps them: `~/.local/share/reims-ctl/vms`.
 - The shared folder uses macOS's own 9p driver. Tested with macOS 26.7; the driver is also in macOS 14, and other
   versions are not checked.
 - In the shared folder, macOS sees every file as another user's. Creating files works, but a file whose mode gives
-  others no write access (also one that macOS itself made there) may be read-only for programs that change it in place.
+  others no write access (also one that macOS itself made there) may be read-only for programs that change it in place. The setup script
+  of 1.1.1 tries to fix this; run it again after an update from 1.1.0. `macos-setup.log` in the folder says if it worked.
 - The text of `reims-ctl usb` and `disks` is read by its layout too.
 
 ## Build and test
@@ -97,6 +98,9 @@ Python 3 + GTK 4 / libadwaita, on top of `reims-ctl`. Shipped as a `.deb` packag
 
 ## Version history
 
+- **1.1.1** — the macOS setup script checks whether files in the shared folder can be changed in place and, if not,
+  tries mounting it with `noowners` (not confirmed on a real macOS yet). It leaves no test file behind, and the app
+  refreshes an older script in the folder when it starts the machine.
 - **1.1.0** — shared folder between Linux and macOS (virtio-9p, set through `reims-ctl set --extra-args`; your
   own extra arguments are kept).
 - **1.0.0** — first stable version: the features of 0.3.2-alpha, tested in daily use, without the alpha label.

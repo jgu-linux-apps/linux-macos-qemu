@@ -861,6 +861,8 @@ class Window(Adw.ApplicationWindow):
         if problem:                        # QEMU does not start without the folder
             alert(self, _("Nie można udostępnić folderu"), problem)
             return
+        if share:                          # an app update may bring a newer setup script
+            reims.write_share_script(share["path"], only_refresh=True)
         ok, msg, d = host.memory_check(self.cfg["memory_mib"] or 4096)
         if not ok:
             alert(self, _("Za mało pamięci"),

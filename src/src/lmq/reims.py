@@ -206,10 +206,43 @@ SHARE_SCRIPT = f"""#!/bin/sh
 # To undo it: sudo rm /Library/LaunchDaemons/io.github.jgu.lmq-shared.plist
 [ "$(uname)" = Darwin ] || {{ echo "Run this in macOS."; exit 1; }}
 [ "$(id -u)" = 0 ] || {{ echo "Run this with sudo."; exit 1; }}
-VOL=/Volumes/{SHARE_TAG}
+TAG={SHARE_TAG}
+VOL=/Volumes/$TAG
 PLIST=/Library/LaunchDaemons/io.github.jgu.lmq-shared.plist
-LOG="$VOL/macos-setup.log"
-cat > "$PLIST" <<'END'
+WHO="${{SUDO_USER:-root}}"
+OUT=$(mktemp /tmp/lmq-setup.XXXXXX) || exit 1
+say() {{ echo "$*" | tee -a "$OUT"; }}
+mounted() {{ mount | grep -q " on $VOL "; }}
+# As the Mac's user: make a file, then change it in place. macOS sees the folder's files as another
+# user's, so the second step fails unless ownership is ignored on the volume.
+can_create() {{ sudo -u "$WHO" sh -c 'echo a > "$1"' sh "$T" 2>> "$OUT"; }}
+can_edit() {{ sudo -u "$WHO" sh -c 'echo b >> "$1"' sh "$T" 2>> "$OUT"; }}
+
+say "setup 2, macOS $(sw_vers -productVersion)"
+mounted || mount_9p "$TAG" || {{ echo "The folder is not there: is it shared in the app?"; exit 1; }}
+T="$VOL/.lmq-test-$$"
+EXTRA=
+if can_create; then
+  say "create a file: OK"
+  if can_edit; then
+    say "change it in place: OK"
+  else
+    say "change it in place: FAILED, trying noowners"
+    mount -u -o noowners "$VOL" >> "$OUT" 2>&1; say "mount -u -o noowners: exit $?"
+    mounted || {{ say "the update unmounted the folder"; mount_9p "$TAG" >> "$OUT" 2>&1; }}
+    if can_edit; then
+      say "change it in place with noowners: OK"
+      EXTRA="/sbin/mount -u -o noowners $VOL;"
+    else
+      say "change it in place with noowners: FAILED"
+    fi
+  fi
+else
+  say "create a file: FAILED (as expected when the folder is read only)"
+fi
+rm -f "$T" 2>/dev/null
+
+cat > "$PLIST" <<END
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -217,24 +250,18 @@ cat > "$PLIST" <<'END'
 <key>RunAtLoad</key><true/>
 <key>ProgramArguments</key><array>
 <string>/bin/sh</string><string>-c</string>
-<string>for i in 1 2 3 4 5; do /sbin/mount | /usr/bin/grep -q " on /Volumes/{SHARE_TAG} " &amp;&amp; exit 0; /sbin/mount_9p {SHARE_TAG} &amp;&amp; exit 0; sleep 3; done; exit 0</string>
+<string>for i in 1 2 3 4 5; do if /sbin/mount | /usr/bin/grep -q " on $VOL " || /sbin/mount_9p $TAG; then $EXTRA exit 0; fi; sleep 3; done; exit 0</string>
 </array></dict></plist>
 END
 [ -s "$PLIST" ] || {{ echo "Could not write $PLIST"; exit 1; }}
 chown root:wheel "$PLIST"; chmod 644 "$PLIST"
 launchctl bootout system "$PLIST" 2>/dev/null
-launchctl bootstrap system "$PLIST" && echo "Done: the folder is mounted at every start of macOS."
-report() {{
-  sw_vers; mount | grep "$VOL"; ls -lane "$VOL" | head -20
-  sudo -u "${{SUDO_USER:-root}}" sh -c '
-    t="$1/.lmq-test-$$"
-    if echo test > "$t" && rm "$t"; then echo "write as user: OK"; else echo "write as user: FAILED"; fi' sh "$VOL"
-}}
-OUT=$(report 2>&1)
-echo "$OUT"
-echo "$OUT" 2>/dev/null > "$LOG"
-if [ -n "$SUDO_USER" ]; then
-  sudo -u "$SUDO_USER" sh -c '[ -e ~/Desktop/Shared ] || [ -L ~/Desktop/Shared ] || ln -s "$1" ~/Desktop/Shared' sh "$VOL"
+launchctl bootstrap system "$PLIST" && say "automatic mount at every start: OK"
+{{ mount | grep " on $VOL "; id "$WHO"; ls -lan "$VOL" | head -20; }} >> "$OUT" 2>&1
+cat "$OUT" 2>/dev/null > "$VOL/macos-setup.log"
+rm -f "$OUT"
+if [ "$WHO" != root ]; then
+  sudo -u "$WHO" sh -c '[ -e ~/Desktop/Shared ] || [ -L ~/Desktop/Shared ] || ln -s "$1" ~/Desktop/Shared' sh "$VOL"
 fi
 open "$VOL"
 """
@@ -287,25 +314,36 @@ def has_xattrs(path):
     return True
 
 
+def write_share_script(folder, only_refresh=False):
+    """Writes the macOS setup script into the folder, never over someone else's file. only_refresh:
+    just replace an older one of ours. -> '' or what failed."""
+    script = os.path.join(folder, SHARE_SETUP)
+    try:
+        if os.path.lexists(script):
+            if os.path.islink(script):
+                return f"{SHARE_SETUP}: another file has this name"
+            with open(script, encoding="utf-8", errors="replace") as f:
+                now = f.read(20000)
+            if SHARE_MARK not in now[:200]:
+                return f"{SHARE_SETUP}: another file has this name"
+            if now == SHARE_SCRIPT:
+                return ""
+        elif only_refresh:
+            return ""
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(SHARE_SCRIPT)
+    except OSError as e:
+        return str(e)
+    return ""
+
+
 def share_prepare(path, readonly):
     """Readies a folder for macOS: the setup script, and (read and write) write access for macOS's
     user, who has another user number than the Linux one, so is "other" to these files. -> '' or
     what failed."""
     real = os.path.realpath(path)
-    problems = []
-    script = os.path.join(real, SHARE_SETUP)
-    try:
-        ours = True
-        if os.path.lexists(script):
-            with open(script, encoding="utf-8", errors="replace") as f:
-                ours = SHARE_MARK in f.read(200)
-        if ours and not os.path.islink(script):
-            with open(script, "w", encoding="utf-8") as f:
-                f.write(SHARE_SCRIPT)
-        else:
-            problems.append(f"{SHARE_SETUP}: another file has this name")
-    except OSError as e:
-        problems.append(str(e))
+    failed = write_share_script(real)
+    problems = [failed] if failed else []
     if not readonly:
         try:
             p = subprocess.run(["setfacl", "-R", "-P", "-m", "o::rwX,d:o::rwX", "--", real],

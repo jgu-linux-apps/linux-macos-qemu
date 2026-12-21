@@ -1,5 +1,5 @@
 """Linux macOS QEMU — a GUI for GPU-accelerated macOS VMs on Reims vGPU (JGu Linux Apps series)."""
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 BUILD_DATE = "2026-12-14"
 APP_ID = "io.github.jgu.LinuxMacosQemu"
 PKG_NAME = "linux-macos-qemu"

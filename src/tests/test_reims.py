@@ -309,12 +309,59 @@ class Share(unittest.TestCase):
             with open(script) as f:
                 self.assertEqual(f.read(), "mine")
 
-    def test_plist_is_valid(self):
+    def run_setup(self, edit_ok, noowners_ok):
+        """Runs the setup script with fake macOS commands -> (log, plist, leftovers)."""
         import plistlib
-        s = reims.SHARE_SCRIPT
-        p = plistlib.loads(s[s.index("<?xml"):s.index("\nEND")].encode())
-        self.assertTrue(p["RunAtLoad"])
-        self.assertIn("mount_9p shared && exit 0", p["ProgramArguments"][2])
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            vol, bin_, etc = (os.path.join(d, x) for x in ("vol", "bin", "etc"))
+            for x in (vol, bin_, etc):
+                os.mkdir(x)
+            fakes = {
+                "uname": "echo Darwin", "id": 'if [ "$1" = -u ]; then echo 0; else echo "uid=501"; fi',
+                "sw_vers": "echo 26.7.4", "launchctl": "exit 0", "chown": "exit 0", "open": "exit 0",
+                "mount_9p": f"touch {d}/mounted",
+                "mount": f'if [ $# = 0 ]; then [ -e {d}/mounted ] && echo "9pfs on {vol} (x)"; exit 0; fi; '
+                         + (f"touch {d}/noowners" if noowners_ok else "exit 1"),
+                "sudo": 'shift 2; case "$3" in *Desktop*) exit 0;; *">>"*) '
+                        + ("" if edit_ok else f'[ -e {d}/noowners ] || exit 1;') + ' ;; esac; exec "$@"',
+            }
+            for name, body in fakes.items():
+                path = os.path.join(bin_, name)
+                with open(path, "w") as f:
+                    f.write("#!/bin/sh\n" + body + "\n")
+                os.chmod(path, 0o755)
+            s = reims.SHARE_SCRIPT.replace("VOL=/Volumes/$TAG", f"VOL={vol}").replace("/Library/LaunchDaemons", etc)
+            r = subprocess.run(["sh", "-c", s], capture_output=True, text=True,
+                               env={"PATH": bin_ + ":/usr/bin:/bin", "SUDO_USER": "me"})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            with open(os.path.join(etc, "io.github.jgu.lmq-shared.plist"), "rb") as f:
+                plist = plistlib.load(f)
+            with open(os.path.join(vol, "macos-setup.log")) as f:
+                return f.read(), plist["ProgramArguments"][2], sorted(os.listdir(vol))
+
+    def test_setup_script(self):
+        log, cmd, files = self.run_setup(edit_ok=False, noowners_ok=True)
+        self.assertIn("with noowners: OK", log)
+        self.assertIn("mount -u -o noowners", cmd)
+        self.assertEqual(files, ["macos-setup.log"])
+        log, cmd, _f = self.run_setup(edit_ok=True, noowners_ok=False)
+        self.assertIn("change it in place: OK", log)
+        self.assertNotIn("noowners", cmd)
+        log, cmd, _f = self.run_setup(edit_ok=False, noowners_ok=False)
+        self.assertIn("with noowners: FAILED", log)
+        self.assertNotIn("noowners", cmd)
+
+    def test_refresh_script(self):
+        with tempfile.TemporaryDirectory() as d:
+            script = os.path.join(d, reims.SHARE_SETUP)
+            self.assertEqual(reims.write_share_script(d, only_refresh=True), "")
+            self.assertFalse(os.path.exists(script))
+            with open(script, "w") as f:
+                f.write("#!/bin/sh\n" + reims.SHARE_MARK + "\nold")
+            reims.write_share_script(d, only_refresh=True)
+            with open(script) as f:
+                self.assertEqual(f.read(), reims.SHARE_SCRIPT)
 
 
 if __name__ == "__main__":
