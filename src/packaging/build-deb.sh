@@ -46,14 +46,14 @@ Architecture: all
 Installed-Size: $SIZE
 Maintainer: JGu <jaroslawguza83@gmail.com>
 Homepage: https://github.com/jgu-linux-apps/linux-macos-qemu
-Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5), librsvg2-common
+Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5), librsvg2-common, acl
 Description: Linux macOS QEMU – GUI for macOS VMs on Reims vGPU
  A graphical front end for Reims vGPU (reims-ctl): create macOS virtual
  machines (macOS downloaded from Apple by reims-ctl after you agree, your
  own installer image, or an existing disk), start, shut down and force stop
  them (with live start progress, or without a window), change CPUs, RAM,
  GPU, displays and resolution, insert and eject installers, give a machine
- USB devices and whole disks, set port forwards and the SSH port, take and
+ USB devices, whole disks and a shared folder, set port forwards and the SSH port, take and
  restore snapshots, make bug reports, add a GNOME app-menu shortcut per
  machine and run the host check. A tray icon lists the machines also while
  the app is closed. A memory guard keeps at least 4 GiB free for the host

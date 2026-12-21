@@ -262,5 +262,60 @@ class Commands(unittest.TestCase):
         self.assertEqual(reims.run(["list"], ctl="/nonexistent/reims-ctl")[0], 126)
 
 
+class Share(unittest.TestCase):
+    OWN = ["-boot", "menu=on", "-virtfs", "local,id=mine,path=/x,mount_tag=x,security_model=none"]
+
+    def extra(self, args):
+        import shlex
+        self.assertEqual(args[:2], ["set", "mac"])
+        return shlex.split(args[2].removeprefix("--extra-args="))
+
+    def test_add_change_remove_keeps_own_args(self):
+        share = {"path": "/home/u/a b,readonly=off", "readonly": True}
+        extra = self.extra(reims.share_args("mac", self.OWN, share))
+        self.assertEqual(extra[:4], self.OWN)
+        self.assertEqual(reims.find_share(extra), share)
+        extra = self.extra(reims.share_args("mac", extra, {"path": "/home/u/c", "readonly": False}))
+        self.assertEqual(reims.find_share(extra), {"path": "/home/u/c", "readonly": False})
+        self.assertEqual(len(extra), 6)
+        self.assertEqual(self.extra(reims.share_args("mac", extra, None)), self.OWN)
+        self.assertIsNone(reims.find_share(self.OWN))
+
+    def test_problem(self):
+        with tempfile.TemporaryDirectory() as home:
+            for d in ("shared", ".ssh"):
+                os.mkdir(os.path.join(home, d))
+            os.symlink(home, os.path.join(home, "shared", "link"))
+            def p(*a):
+                return reims.share_problem(os.path.join(home, *a), home=home)
+            self.assertEqual(p("shared"), "")
+            self.assertEqual(p("gone"), "missing")
+            self.assertEqual(p(".ssh"), "broad")
+            self.assertEqual(p(), "broad")
+            self.assertEqual(p("shared", "link"), "broad")
+            self.assertEqual(reims.share_problem("/", home=home), "broad")
+            self.assertEqual(reims.share_problem("/etc", home=home), "system")
+
+    def test_prepare(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, "sub"))
+            script = os.path.join(d, reims.SHARE_SETUP)
+            self.assertEqual(reims.share_prepare(d, True), "")
+            self.assertEqual(subprocess.run(["sh", "-n", script]).returncode, 0)
+            with open(script, "w") as f:
+                f.write("mine")
+            self.assertIn(reims.SHARE_SETUP, reims.share_prepare(d, True))
+            with open(script) as f:
+                self.assertEqual(f.read(), "mine")
+
+    def test_plist_is_valid(self):
+        import plistlib
+        s = reims.SHARE_SCRIPT
+        p = plistlib.loads(s[s.index("<?xml"):s.index("\nEND")].encode())
+        self.assertTrue(p["RunAtLoad"])
+        self.assertIn("mount_9p shared && exit 0", p["ProgramArguments"][2])
+
+
 if __name__ == "__main__":
     unittest.main()

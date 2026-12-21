@@ -2,7 +2,7 @@
 
 **A GNOME app for running macOS virtual machines on Linux, with GPU acceleration.**
 
-> ✅ **Version 1.0.0.** The first stable version. Keep snapshots of any machine you care about, as with any VM.
+> ✅ **Version 1.1.0.** Stable, now with a shared folder. Keep snapshots of any machine you care about, as with any VM.
 
 > 🧩 **This is only a GUI front end.** All the real work (QEMU, OpenCore, the virtual GPU with Metal drivers, sound and display windows) is done by
 > [**Reims vGPU**](https://github.com/steelbrain/reims-vgpu) and its command-line tool `reims-ctl`, by its own authors.
@@ -31,6 +31,7 @@ Part of the **JGu Linux Apps** series. Created by: JGu · Supported by Claude.
 | **Machines** | Every Reims VM with its state (stopped, running, paused, broken), refreshed every few seconds |
 | **Start / Shut down / Force stop / Resume** | `reims-ctl start` opens the VM in its own window, with live progress and a timer on the machine card. **Start without a window** (the arrow next to Start) runs it headless, and **Show in a terminal** opens its screen with `reims-ctl view`. Shut down quits macOS cleanly, and Force stop powers it off at once. Resume continues a VM that QEMU paused because the host disk was full |
 | **Tabs per machine** | **Hardware** (CPUs, RAM, sound, network, SSH port, port forwards) · **Display** (Reims vGPU or VMware SVGA, GPU, 1–4 displays, resolution, refresh rate, borderless, keyboard and mouse tips) · **Devices** (the host's USB devices and whole disks, given to the VM with one switch, also while it runs) · **Disk** (disk file, folder, installer insert/eject) · **Snapshots** (take, restore, delete) · **Log** (QEMU log or serial console) · **More** (GNOME shortcut, bug report zip, OpenCore refresh, delete) |
+| **Shared folder** | Devices tab: pick a Linux folder and choose **Read and write** or **Read only**. macOS mounts it at `/Volumes/shared` (virtio-9p). You run one command in the macOS Terminal once, and it then mounts by itself at every start. Read and write gives all Linux users write access to that folder, because macOS has a different user number. The app refuses your whole home folder, hidden settings folders and system folders |
 | **Unsaved changes bar** | Setting changes are collected and applied with one `reims-ctl set`. They take effect at the next start |
 | **New machine wizard** | Tabs **Source**, **Hardware**, **Display** and **Devices** (USB devices and whole disks, given to the machine right after it is made). A new machine never starts by itself: you start it with **Start** when it is set up. Source is one of: download from Apple (Tahoe 26 down to Big Sur 11; the recovery image is about 1 GB, a full offline installer 13–20 GB), your own installer image (`.dmg`, `.img`, `.iso`), or a disk that already has macOS. The `reims-ctl create` output is shown live, and the run can be stopped |
 | **GNOME shortcut** | One switch adds a "macOS NAME" icon to the app menu that starts that VM directly |
@@ -76,6 +77,10 @@ Reims keeps them: `~/.local/share/reims-ctl/vms`.
 - Text from `reims-ctl doctor`, `gpus` and `snapshot list` is read by matching its layout, so a future
   Reims version that changes it may need an app update.
 - Plugging displays in and out of a running VM (`reims-ctl displays`) and the arm64 (IPSW) VMs are not in the GUI.
+- The shared folder uses macOS's own 9p driver. Tested with macOS 26.7; the driver is also in macOS 14, and other
+  versions are not checked.
+- In the shared folder, macOS sees every file as another user's. Creating files works, but a file whose mode gives
+  others no write access (also one that macOS itself made there) may be read-only for programs that change it in place.
 - The text of `reims-ctl usb` and `disks` is read by its layout too.
 
 ## Build and test
@@ -92,6 +97,8 @@ Python 3 + GTK 4 / libadwaita, on top of `reims-ctl`. Shipped as a `.deb` packag
 
 ## Version history
 
+- **1.1.0** — shared folder between Linux and macOS (virtio-9p, set through `reims-ctl set --extra-args`; your
+  own extra arguments are kept).
 - **1.0.0** — first stable version: the features of 0.3.2-alpha, tested in daily use, without the alpha label.
 - **0.3.2-alpha** — **Quit** in the tray menu, and the app's own Quit (Ctrl+Q) ends the tray helper too;
   running machines keep running. A new helper replaces an older one (also the 0.2.x icon helper) after an

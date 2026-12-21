@@ -3,6 +3,7 @@
 The app never edits a VM itself: every change goes through a reims-ctl command. It only reads
 `reims-ctl list --json` and each VM's vm.toml to show what is there, and parses the text of
 `doctor`, `gpus` and `snapshot list`, which have no machine-readable form."""
+import errno
 import os
 import re
 import shlex
@@ -185,7 +186,154 @@ def summary(cfg, vm_dir=""):
         "forwards": [forward_spec(f) for f in net.get("forwards") or [] if isinstance(f, dict)],
         "usb": [u for u in cfg.get("usb") or [] if isinstance(u, dict) and u.get("id")],
         "host_disks": [d for d in cfg.get("host_disk") or [] if isinstance(d, dict) and d.get("path")],
+        "extra_args": [str(a) for a in cfg.get("extra_args") or []],
+        "share": find_share(cfg.get("extra_args") or []),
     }
+
+
+# ---------------------------------------------------------------- shared folder (virtio-9p)
+# reims-ctl has no shared folder of its own, so it goes through `set --extra-args`, which replaces
+# every extra argument: the user's own ones are read from vm.toml and passed on unchanged.
+
+SHARE_ID = "lmqshare"                    # marks the app's own -virtfs among the extra arguments
+SHARE_TAG = "shared"                     # mount_9p puts it at /Volumes/shared
+SHARE_SETUP = "macos-setup.sh"           # written into the folder, run once in macOS
+SHARE_MARK = "# Linux macOS QEMU shared folder setup"
+SHARE_CMD = f"sudo mount_9p {SHARE_TAG} && sudo sh /Volumes/{SHARE_TAG}/{SHARE_SETUP}"
+SHARE_SCRIPT = f"""#!/bin/sh
+{SHARE_MARK}
+# Run once in macOS. It adds a LaunchDaemon that mounts the folder at every start of macOS.
+# To undo it: sudo rm /Library/LaunchDaemons/io.github.jgu.lmq-shared.plist
+[ "$(uname)" = Darwin ] || {{ echo "Run this in macOS."; exit 1; }}
+[ "$(id -u)" = 0 ] || {{ echo "Run this with sudo."; exit 1; }}
+VOL=/Volumes/{SHARE_TAG}
+PLIST=/Library/LaunchDaemons/io.github.jgu.lmq-shared.plist
+LOG="$VOL/macos-setup.log"
+cat > "$PLIST" <<'END'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>io.github.jgu.lmq-shared</string>
+<key>RunAtLoad</key><true/>
+<key>ProgramArguments</key><array>
+<string>/bin/sh</string><string>-c</string>
+<string>for i in 1 2 3 4 5; do /sbin/mount | /usr/bin/grep -q " on /Volumes/{SHARE_TAG} " &amp;&amp; exit 0; /sbin/mount_9p {SHARE_TAG} &amp;&amp; exit 0; sleep 3; done; exit 0</string>
+</array></dict></plist>
+END
+[ -s "$PLIST" ] || {{ echo "Could not write $PLIST"; exit 1; }}
+chown root:wheel "$PLIST"; chmod 644 "$PLIST"
+launchctl bootout system "$PLIST" 2>/dev/null
+launchctl bootstrap system "$PLIST" && echo "Done: the folder is mounted at every start of macOS."
+report() {{
+  sw_vers; mount | grep "$VOL"; ls -lane "$VOL" | head -20
+  sudo -u "${{SUDO_USER:-root}}" sh -c '
+    t="$1/.lmq-test-$$"
+    if echo test > "$t" && rm "$t"; then echo "write as user: OK"; else echo "write as user: FAILED"; fi' sh "$VOL"
+}}
+OUT=$(report 2>&1)
+echo "$OUT"
+echo "$OUT" 2>/dev/null > "$LOG"
+if [ -n "$SUDO_USER" ]; then
+  sudo -u "$SUDO_USER" sh -c '[ -e ~/Desktop/Shared ] || [ -L ~/Desktop/Shared ] || ln -s "$1" ~/Desktop/Shared' sh "$VOL"
+fi
+open "$VOL"
+"""
+
+
+def _qemu_opts(text):
+    """'local,path=/a,,b,readonly=on' -> {'path': '/a,b', 'readonly': 'on'} (QEMU doubles commas)."""
+    parts = [p.replace("\0", ",") for p in text.replace(",,", "\0").split(",")]
+    return dict(p.split("=", 1) for p in parts if "=" in p)
+
+
+def _is_share(args, i):
+    return (args[i] == "-virtfs" and i + 1 < len(args)
+            and _qemu_opts(str(args[i + 1])).get("id") == SHARE_ID)
+
+
+def find_share(extra_args):
+    """The app's shared folder among a VM's extra arguments -> {path, readonly} or None."""
+    for i in range(len(extra_args)):
+        if _is_share(extra_args, i):
+            o = _qemu_opts(str(extra_args[i + 1]))
+            return {"path": o.get("path", ""), "readonly": o.get("readonly") == "on"}
+    return None
+
+
+def share_args(name, extra_args, share):
+    """`set` arguments that make `share` ({path, readonly} or None) the VM's one shared folder and
+    keep every other extra argument."""
+    keep, i = [], 0
+    while i < len(extra_args):
+        if _is_share(extra_args, i):
+            i += 2
+        else:
+            keep.append(str(extra_args[i]))
+            i += 1
+    if share:
+        # mapped-xattr keeps macOS owners in extended attributes; exFAT and the like have none
+        model = "mapped-xattr" if has_xattrs(share["path"]) else "none"
+        opt = (f"local,id={SHARE_ID},path={share['path'].replace(',', ',,')},mount_tag={SHARE_TAG},"
+               f"security_model={model}")
+        keep += ["-virtfs", opt + (",readonly=on" if share["readonly"] else "")]
+    return ["set", name, "--extra-args=" + shlex.join(keep)]
+
+
+def has_xattrs(path):
+    try:
+        os.getxattr(path, "user.virtfs.uid")
+    except OSError as e:
+        return e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP)
+    return True
+
+
+def share_prepare(path, readonly):
+    """Readies a folder for macOS: the setup script, and (read and write) write access for macOS's
+    user, who has another user number than the Linux one, so is "other" to these files. -> '' or
+    what failed."""
+    real = os.path.realpath(path)
+    problems = []
+    script = os.path.join(real, SHARE_SETUP)
+    try:
+        ours = True
+        if os.path.lexists(script):
+            with open(script, encoding="utf-8", errors="replace") as f:
+                ours = SHARE_MARK in f.read(200)
+        if ours and not os.path.islink(script):
+            with open(script, "w", encoding="utf-8") as f:
+                f.write(SHARE_SCRIPT)
+        else:
+            problems.append(f"{SHARE_SETUP}: another file has this name")
+    except OSError as e:
+        problems.append(str(e))
+    if not readonly:
+        try:
+            p = subprocess.run(["setfacl", "-R", "-P", "-m", "o::rwX,d:o::rwX", "--", real],
+                               capture_output=True, text=True, timeout=120)
+            if p.returncode != 0:
+                problems.append((p.stderr or "setfacl").strip().splitlines()[0])
+        except (OSError, subprocess.TimeoutExpired) as e:
+            problems.append(str(e))
+    return "\n".join(problems)
+
+
+def share_problem(path, readonly=False, home=None):
+    """Why this folder can't be shared: 'missing', 'broad' (holds the whole home folder or a hidden
+    settings folder), 'system', 'access', or '' when it can."""
+    real = os.path.realpath(path)
+    home = os.path.realpath(home or os.path.expanduser("~"))
+    if not os.path.isdir(real):
+        return "missing"
+    if os.path.commonpath([real, home]) == real:
+        return "broad"
+    if os.path.commonpath([real, home]) == home:
+        if os.path.relpath(real, home).startswith("."):
+            return "broad"
+    elif not real.startswith(("/media/", "/mnt/", "/run/media/", "/srv/", "/home/", "/tmp/")):
+        return "system"
+    if not os.access(real, os.R_OK | os.X_OK | (0 if readonly else os.W_OK)):
+        return "access"
+    return ""
 
 
 def forward_spec(f):

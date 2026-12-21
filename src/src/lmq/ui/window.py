@@ -465,7 +465,37 @@ class Window(Adw.ApplicationWindow):
                                                           "którego używa Linux (zamontowanego, swap, LVM, LUKS), "
                                                           "nie da się dać — zapis z dwóch systemów zniszczyłby dane."))
         self.dev_rows = []
-        self.tabs.add_titled_with_icon(wide_page(self.g_usb, self.g_hdisk), "devices", _("Urządzenia"),
+        # The shared folder: a host folder macOS mounts (virtio-9p)
+        self.g_share = Adw.PreferencesGroup(title=_("Wspólny folder"),
+                                            description=_("Folder z Linuksa widoczny w macOS. Zmiany działają od "
+                                                          "następnego startu maszyny. W macOS konfigurujesz go "
+                                                          "raz, potem podłącza się sam."))
+        self.r_share = Adw.ActionRow(title=_("Folder na Linuksie"), subtitle_lines=2)
+        b_pick = Gtk.Button(label=_("Wybierz…"), valign=Gtk.Align.CENTER)
+        b_pick.connect("clicked", self._share_pick)
+        self.b_share_open = Gtk.Button(icon_name="folder-open-symbolic", tooltip_text=_("Otwórz folder"),
+                                       valign=Gtk.Align.CENTER)
+        self.b_share_open.add_css_class("flat")
+        self.b_share_open.connect("clicked", self._share_open)
+        self.b_share_off = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text=_("Przestań udostępniać"),
+                                      valign=Gtk.Align.CENTER)
+        self.b_share_off.add_css_class("flat")
+        self.b_share_off.connect("clicked", lambda *_a: self._share_set(None))
+        for b in (self.b_share_open, self.b_share_off, b_pick):
+            self.r_share.add_suffix(b)
+        self.r_share_mode = Adw.ComboRow(title=_("Dostęp z macOS"),
+                                         model=Gtk.StringList.new([_("Odczyt i zapis"), _("Tylko odczyt")]))
+        self.r_share_mode.connect("notify::selected", self._share_mode)
+        self.r_share_cmd = Adw.ActionRow(title=_("Jeden raz w Terminalu macOS"), subtitle_selectable=True,
+                                         subtitle=GLib.markup_escape_text(reims.SHARE_CMD),
+                                         tooltip_text=_("Potem folder podłącza się sam przy każdym starcie macOS"))
+        b_copy = Gtk.Button(icon_name="edit-copy-symbolic", tooltip_text=_("Kopiuj"), valign=Gtk.Align.CENTER)
+        b_copy.add_css_class("flat")
+        b_copy.connect("clicked", lambda *_a: self._copy(reims.SHARE_CMD))
+        self.r_share_cmd.add_suffix(b_copy)
+        for r in (self.r_share, self.r_share_mode, self.r_share_cmd):
+            self.g_share.add(r)
+        self.tabs.add_titled_with_icon(wide_page(self.g_share, self.g_usb, self.g_hdisk), "devices", _("Urządzenia"),
                                        "media-removable-symbolic")
 
         # -- Disk and installer
@@ -709,6 +739,7 @@ class Window(Adw.ApplicationWindow):
         self.r_net.set_active(c["network"])
         self.r_shortcut.set_active(os.path.isfile(reims.shortcut_path(v["name"])))
         self.r_folder.set_subtitle(self.vm_dir)
+        self._fill_share()
         self._loading = False
         self.log_view.get_buffer().set_text("")
         self._fill_snapshots()
@@ -825,6 +856,11 @@ class Window(Adw.ApplicationWindow):
 
     # ================================================================== actions
     def _start(self, *_a, headless=False):
+        share = self.cfg.get("share")
+        problem = self._share_problem_text(share) if share else ""
+        if problem:                        # QEMU does not start without the folder
+            alert(self, _("Nie można udostępnić folderu"), problem)
+            return
         ok, msg, d = host.memory_check(self.cfg["memory_mib"] or 4096)
         if not ok:
             alert(self, _("Za mało pamięci"),
@@ -1140,6 +1176,94 @@ class Window(Adw.ApplicationWindow):
         else:
             self.toast_msg(_("Zapisano. Działa od następnego startu."))
         self._load_vm()
+
+    # ---- shared folder
+    def _fill_share(self):
+        """Shows the loaded VM's shared folder. The caller sets _loading, so nothing is saved."""
+        share = self.cfg.get("share")
+        self.r_share.set_subtitle(GLib.markup_escape_text(share["path"] if share else _("nie wybrano")))
+        self.r_share_mode.set_selected(1 if share and share["readonly"] else 0)
+        for w in (self.b_share_open, self.b_share_off, self.r_share_mode, self.r_share_cmd):
+            w.set_visible(bool(share))
+
+    def _share_pick(self, *_a):
+        name = self.current
+        d = Gtk.FileDialog(title=_("Wspólny folder"), modal=True)
+
+        def done(dlg, res):
+            try:
+                f = dlg.select_folder_finish(res)
+            except GLib.Error:             # cancelled
+                return
+            if f and f.get_path() and name == self.current:
+                share = self.cfg.get("share")
+                self._share_set({"path": f.get_path(), "readonly": bool(share and share["readonly"])})
+        d.select_folder(self, None, done)
+
+    def _share_mode(self, *_a):
+        share = self.cfg.get("share") if self.current and not self._loading else None
+        readonly = self.r_share_mode.get_selected() == 1
+        if share and share["readonly"] != readonly:
+            self._share_set({"path": share["path"], "readonly": readonly})
+
+    def _share_open(self, *_a):
+        share = self.cfg.get("share")
+        if share:
+            Gtk.FileLauncher.new(Gio.File.new_for_path(share["path"])).launch(self, None, None)
+
+    def _share_problem_text(self, share):
+        return {"missing": _("Tego folderu nie ma: {p}"),
+                "broad": _("Nie udostępniaj całego katalogu domowego ani folderów z ustawieniami. Wybierz albo "
+                           "utwórz osobny folder."),
+                "system": _("To folder systemowy. Wybierz folder w katalogu domowym albo na dodatkowym dysku."),
+                "access": _("Nie masz potrzebnych praw do folderu: {p}"),
+                }.get(reims.share_problem(share["path"], share["readonly"]), "").format(p=share["path"])
+
+    def _share_set(self, share):
+        """Saves the shared folder. Read and write asks first: it opens the folder's permissions."""
+        problem = self._share_problem_text(share) if share else ""
+        if problem:
+            alert(self, _("Nie można udostępnić folderu"), problem)
+            self._share_reload()
+            return
+        if not share or share["readonly"]:
+            self._share_save(share)
+            return
+        name = self.current
+        d = Adw.AlertDialog(heading=_("Pozwolić macOS na zapis?"),
+                            body=_("macOS będzie mógł zmieniać i usuwać pliki w folderze:\n{p}\n\nAplikacja doda "
+                                   "wszystkim użytkownikom prawo zapisu do tego folderu i jego zawartości, bo macOS "
+                                   "ma inny numer użytkownika niż Linux.").format(p=share["path"]))
+        d.add_response("cancel", _("Anuluj"))
+        d.add_response("share", _("Udostępnij"))
+        d.set_response_appearance("share", Adw.ResponseAppearance.SUGGESTED)
+
+        def resp(_d, r):
+            if r == "share" and name == self.current:
+                self._share_save(share)
+            else:
+                self._share_reload()
+        d.connect("response", resp)
+        d.present(self)
+
+    def _share_save(self, share):
+        failed = reims.share_prepare(share["path"], share["readonly"]) if share else ""
+        if failed:
+            alert(self, _("Folder nie jest w pełni przygotowany"), failed)
+        # vm.toml is read again: `--extra-args` replaces all of them, also ones added since
+        extra = reims.summary(reims.load_config(self.vm_dir), self.vm_dir)["extra_args"]
+        rc, out = reims.run(reims.share_args(self.current, extra, share), timeout=60, ctl=self.ctl)
+        if rc != 0:
+            alert(self, _("Nie udało się zapisać"), out)
+        else:
+            self.toast_msg(_("Zapisano. Działa od następnego startu."))
+        self._share_reload()
+
+    def _share_reload(self):
+        self.cfg = reims.summary(reims.load_config(self.vm_dir), self.vm_dir)
+        self._loading = True
+        self._fill_share()
+        self._loading = False
 
     # ---- USB devices and whole disks
     def _fill_devices(self):

@@ -587,4 +587,46 @@ EN = {
     # 0.3.2
     'Zakończ (maszyny działają dalej)':
         'Quit (machines keep running)',
+    "Wspólny folder":
+        "Shared folder",
+    "Folder na Linuksie":
+        "Folder on Linux",
+    "Przestań udostępniać":
+        "Stop sharing",
+    "Dostęp z macOS":
+        "Access from macOS",
+    "Odczyt i zapis":
+        "Read and write",
+    "Tylko odczyt":
+        "Read only",
+    "nie wybrano":
+        "none chosen",
+    "Tego folderu nie ma: {p}":
+        "This folder does not exist: {p}",
+    "Nie udostępniaj całego katalogu domowego ani folderów z ustawieniami. Wybierz albo utwórz osobny folder.":
+        "Don't share your whole home folder or settings folders. Choose or create a separate folder.",
+    "To folder systemowy. Wybierz folder w katalogu domowym albo na dodatkowym dysku.":
+        "This is a system folder. Choose a folder in your home folder or on an extra disk.",
+    "Nie masz potrzebnych praw do folderu: {p}":
+        "You don't have the permissions this folder needs: {p}",
+    "Nie można udostępnić folderu":
+        "This folder can't be shared",
+    "Otwórz folder":
+        "Open folder",
+    "Kopiuj":
+        "Copy",
+    "Folder z Linuksa widoczny w macOS. Zmiany działają od następnego startu maszyny. W macOS konfigurujesz go raz, potem podłącza się sam.":
+        "A Linux folder that macOS can see. Changes take effect at the machine's next start. You set it up in macOS once, then it connects by itself.",
+    "Jeden raz w Terminalu macOS":
+        "Once, in the macOS Terminal",
+    "Potem folder podłącza się sam przy każdym starcie macOS":
+        "After that the folder connects by itself at every start of macOS",
+    "Pozwolić macOS na zapis?":
+        "Let macOS write?",
+    "Udostępnij":
+        "Share",
+    "Folder nie jest w pełni przygotowany":
+        "The folder is not fully ready",
+    "macOS będzie mógł zmieniać i usuwać pliki w folderze:\n{p}\n\nAplikacja doda wszystkim użytkownikom prawo zapisu do tego folderu i jego zawartości, bo macOS ma inny numer użytkownika niż Linux.":
+        "macOS will be able to change and delete files in the folder:\n{p}\n\nThe app will give all users write access to this folder and its contents, because macOS has a different user number than Linux.",
 }
